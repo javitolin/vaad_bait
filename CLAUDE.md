@@ -1,11 +1,13 @@
 # Working on vaad_bait
 
-A ועד בית (building committee) app for one treasurer: monthly dues for 12
-apartments, cheques and transfers, numbered PDF receipts sent on WhatsApp,
-expenses, the bank and treasurer accounts, and yearly reports. Hebrew, RTL,
-mobile-first. Live at https://vaad.asadodevculture.com, about $1/month.
+A ועד בית (building committee) app: monthly dues per apartment, cheques and
+transfers, numbered PDF receipts sent on WhatsApp, expenses, the bank and
+treasurer accounts, and yearly reports. Hebrew, RTL, mobile-first. Several
+buildings on one deployment, each with its own encrypted data, treasurers,
+viewers and residents. Live at https://vaad.asadodevculture.com, about $1/month.
 
-`PLAN.md` is the original design; this file is the current state. `README.md`
+`PLAN.md` is the original design and `MULTI_TENANT.md` the plan for serving
+other buildings (phase 1 built); this file is the current state. `README.md`
 has first-time setup.
 
 ## How to work here (the user's rules)
@@ -34,15 +36,17 @@ has first-time setup.
 app/            the whole web app (deployed as the Lambda zip)
   main.py       FastAPI routes; Mangum handler for Lambda
   ledger.py     all money logic (pure functions over a sqlite3 connection)
-  db.py         schema, migrations, settings
-  store.py      SQLite-file-in-S3 store (or a local dir without BUCKET)
+  db.py         a building's schema, migrations, settings
+  control.py    the service-wide database: buildings, members, wrapped building keys
+  store.py      SQLite-file-in-S3 store, encrypted per building (or a local dir without BUCKET)
   auth.py       Cognito PKCE + HMAC session cookie (ported from aws_gallery)
   pdf.py        receipts, apartment statements, yearly summary (fpdf2, Hebrew)
   templates/    Jinja; _ui.html holds macros (icon, status chip, cell data)
   static/       app.css, app.js, fonts/ (Rubik: TTF for PDFs, WOFF2 for UI)
 terraform/      modules: storage, auth (Cognito), app (Lambda), cdn (CloudFront+ACM)
 layers/build.sh Lambda layer from requirements.txt, no Docker (manylinux arm64 wheels)
-scripts/        bootstrap-keys.sh (SSM session key), import_xlsx.py (one-time import)
+scripts/        bootstrap-keys.sh (SSM session + master keys), backup.py, move_to_buildings.py
+                (one-time move to the building layout), import_xlsx.py (one-time import, pre-buildings)
 tests/          stdlib unittest: `make test`
 ```
 
@@ -51,41 +55,66 @@ tests/          stdlib unittest: `make test`
 ```
 vaad.asadodevculture.com -> CloudFront (ACM cert) -> Lambda function URL (OAC, AWS_IAM)
   /auth/*  Cognito managed login (passkeys + password), PKCE, HMAC cookie `vaad_user`
-           = email|kind|expires; kind = treasurer if in Cognito group `treasurer`, else member
-  else     session checked in middleware; a member's role and apartment come from the `users`
-           table on every request (no row = no access); routes are gated by ACCESS (below)
-           DEV_USER bypass only locally (refused on Lambda); DEV_ROLE=member uses dev@example.com's users row
+           = email|kind|expires; kind = superadmin if in Cognito group `superadmin`, else member
+  else     session checked in middleware, which reads the user's memberships from the control
+           database on every request (none = no access), picks the building (cookie
+           `vaad_building`, only among their own), and sets the building's store for the request.
+           Routes are gated by ACCESS (below). DEV_USER (dev@example.com, superadmin) only
+           locally, refused on Lambda.
 S3 bucket (private, versioned, SSE-S3, Block Public Access on; name in terraform.tfvars)
-  db/vaad.sqlite            the whole database
-  receipts/<year>/<no>.pdf  rendered on first open or print, then kept; voiding writes <no>-void.pdf
-  expenses/<year>/<id>-<n>.<ext>  vendor receipts (photo/PDF)
-  summaries/<year>.pdf      yearly summary, overwritten each time (versions keep history)
+  control/db/control.sqlite       buildings, members, wrapped keys (master key)
+  t/<id>/db/vaad.sqlite           a building's database
+  t/<id>/receipts/<year>/<no>.pdf rendered on first open or print, then kept; voiding writes <no>-void.pdf
+  t/<id>/expenses/<year>/<id>-<n>.<ext>  vendor receipts (photo/PDF)
+  t/<id>/summaries/<year>.pdf     yearly summary, overwritten each time (versions keep history)
+  db/, receipts/, ...             the single-building layout from before the move, kept as a backup
 ```
 
-- **Store**: each request downloads `db/vaad.sqlite` (cached in /tmp by ETag),
-  and a write uploads it with `If-Match`; a race raises `Conflict` ("try
-  again" page) instead of overwriting. Use `store.read()` / `store.write()`;
-  never write in a read block.
-- **Lifecycle**: S3 keeps the 30 newest previous versions of `db/` only.
+- **Store**: `main.store` is the current request's building (a ContextVar set
+  by the middleware from the user's own memberships; no route picks a
+  building). Each request downloads that building's database (cached in
+  /tmp by ETag), and a write uploads it with `If-Match`; a race raises
+  `Conflict` ("try again" page) instead of overwriting. Use `store.read()` /
+  `store.write()`; never write in a read block. Keys saved in a building's
+  database (`s3_key`) are relative; Store adds `t/<id>/`.
+- **Encryption**: in S3 every object is AES-GCM with its building's random data
+  key; the object's full key is bound in, so a file copied to another path or
+  building does not decrypt. Building keys sit in `tenants.wrapped_key`,
+  wrapped by the master key (SSM `/vaad/master-key`, bound to the building
+  id). The control database is encrypted with the master key itself. Losing
+  the master key loses everything: it is only in SSM. Local `.devdata` is not
+  encrypted.
+- **Lifecycle**: S3 keeps the 30 newest previous versions of databases only
+  (matched by the `kind=db` tag every save carries, plus the old `db/` prefix).
 - **Form posts go through `fetch`** with an `x-amz-content-sha256` header (app.js
   `bodyHash`), because CloudFront OAC signs requests to the function URL and
   Lambda rejects unsigned bodies. Multipart uploads hash the exact bytes; photos
   are shrunk in the browser (Lambda payload limit is 6 MB). The body is built
   with `new FormData(form, event.submitter)` before buttons are disabled, so a
   clicked button's `name=value` (the grid's payment method) is sent.
-- **Roles** (RBAC in main.py): treasurer = admin, everything. `ACCESS` maps each
-  route's function name to the other roles allowed; a route missing from it is
-  the treasurer's only, so new routes start closed. *viewer*: read-only pages,
+- **Roles** (RBAC in main.py), per building, from `members`: treasurer =
+  everything in that building. `ACCESS` maps each route's function name to the
+  other roles allowed; a route missing from it is the treasurer's only, so new
+  routes start closed. `ADMIN` routes (`/admin`) are for superadmins only,
+  whatever their building role; a superadmin sees a building's pages only
+  through a membership there. *viewer*: read-only pages,
   no Settings, no WhatsApp sending. *resident*: `/me` (own months, receipts,
   contact details), own receipt and statement PDFs, building expenses, and the
   yearly summary without the per-apartment table (not stored). Routes a
   resident can open call `own()`, which answers for another apartment exactly
   like for one that does not exist. Templates use `editor` and `role` (set by
   `render()`); read-only data forms use `<fieldset disabled>`.
-- **Users page** (`/users`, treasurer): adds viewers and residents, creates the
-  Cognito login with a one-time password shown once, sent by WhatsApp or email.
-  The Lambda may create/enable/disable/reset logins but not add to the
-  treasurer group, and refuses to touch a treasurer's login.
+- **Users page** (`/users`, treasurer): adds treasurers, viewers and residents
+  to the building. A new email gets a Cognito login and a one-time password
+  shown once, sent by WhatsApp or email; an email that already has a login is
+  never changed by being added. "New password" refuses a login that belongs to
+  another building too (else one building's treasurer could take over its
+  access elsewhere), and removing someone disables the login only if no other
+  building has them. The Lambda may create/enable/disable/reset logins but not
+  add to the superadmin group, and refuses to touch a superadmin's login.
+- **Admin page** (`/admin`, superadmin): buildings with member counts and
+  storage from the bucket listing (no building's data is opened), and a form
+  to create a building with its first treasurer.
 - A redirect back to the same URL triggers `location.reload()` so the scroll
   position is kept.
 - `refresh()` in main.py creates missing dues charges and due recurring
@@ -97,15 +126,16 @@ S3 bucket (private, versioned, SSE-S3, Block Public Access on; name in terraform
 
 Money is integer agorot everywhere. Periods are `YYYY-MM`.
 
-- `apartments` (12, ids 1-12), `charges` (dues per month; `opening` debt; `other`)
+Per building (`db.py`; `control.py` holds `tenants` and `members(email, tid,
+role, apt_id)`, role `treasurer|viewer|resident`, `apt_id` for residents only):
+
+- `apartments` (ids 1..N, N set when the building is created), `charges` (dues per month; `opening` debt; `other`)
 - `payments`: method `transfer|cheque|cash|bit|offset`; `account` follows the
   method (transfer/cheque -> bank, else -> treasurer, enforced by CHECK);
   status `held` (marked as received, no receipt yet) | `cleared` | `bounced` | `void`.
   `months` (default 1): one payment covers `period` and the months after it
   (e.g. a cheque every two months, picked in the grid popup); the grid,
   statement and yearly summary spread it with `ledger.covers()`.
-- `users`: email -> role (`viewer` | `resident`) and, for a resident, `apt_id`.
-  Treasurers are not here (Cognito group).
 - `receipts`: numbers start at 1000, never reused; triggers allow only voiding,
   once, and forbid deletes. Receipts are **issued to the apartment**
   ("התקבל מאת: דירה N"), not to a person.
@@ -127,12 +157,16 @@ A new database runs `SCHEMA` then `MIGRATIONS[1:]`; an existing one runs the
 migrations after its `PRAGMA user_version`. **New tables** can be added to
 `SCHEMA` (`CREATE TABLE IF NOT EXISTS`). **Changes to existing tables** go in a
 new `MIGRATIONS` entry (ADD/DROP COLUMN, or a rebuild for CHECK changes). Live
-and local are at version 6. When shipping a migration, run it on live under
-watch (download -> `Store.write()` with no changes -> verify `user_version`).
+and local are at version 6. Each building migrates when its database is next
+opened; when shipping a migration, run it on every live building under watch
+(for each: `Store.write()` with no changes -> verify `user_version`).
 
 ## Live data vs local data
 
-They are separate SQLite files: live in S3, local in `.devdata/vaad.sqlite`.
+They are separate: live in S3 (encrypted), local in `.devdata/` (`control/` and
+`t/<id>/vaad.sqlite`; local was moved to this layout on 2026-11-28, the old
+`.devdata/vaad.sqlite` and a copy in `backups/` stay as backups). Live is still on
+the single-building layout until the next ship runs `move_to_buildings.py`.
 The user edits both. Before copying data in either direction, diff them row by
 row (compare by content, not ids) and merge; never blindly overwrite. Back up
 local to `backups/` (gitignored) first. One-off data scripts run with
@@ -159,13 +193,14 @@ repo.
 ## Commands
 
 ```
-make dev        # localhost:8000, .devdata/, no login
+make dev        # localhost:8000, .devdata/, no login, dev@example.com as superadmin + treasurer
 make test       # unittest suite
 make layers     # rebuild layers/deps.zip after changing requirements.txt
 make apply      # deploy infra + app code (terraform apply)
-make backup     # download the live database into backups/
-make add-user EMAIL=...   # a treasurer (viewers and residents: the users page); prints a temporary password
-make set-role EMAIL=... ROLE=treasurer|member  # applies at next sign-in
+make backup     # every live database, decrypted, into backups/<time>/
+make keys       # session HMAC key and master key in SSM, if missing
+make add-user EMAIL=...    # a login for yourself; everyone else: the admin and users pages
+make superadmin EMAIL=...  # the /admin page; applies at next sign-in
 make disable-user EMAIL=...
 ```
 
@@ -176,8 +211,9 @@ send receipts), receipts (plus a cut-out print sheet, 6 per A4), statements, exp
 expenses, other income/offsets, transfers, bank reconciliation, yearly
 summary, debt reminders, settings, Excel import.
 
-Roles (treasurer, viewer, resident) and the users page: done (see Architecture). Multi-tenant (SaaS): plan only,
-in `MULTI_TENANT.md`.
+Roles (treasurer, viewer, resident), the users page, and multi-tenant phase 1
+(buildings, encryption, switcher, admin page): done locally, not yet shipped.
+Phases 2-4 in `MULTI_TENANT.md` (signup, languages, billing...): not started.
 
 Not done, only if asked: bank CSV import (needs online bank access). Rejected: cheque photos, a monthly report, a "real" database (the user
 chose SQLite in S3 over Aurora DSQL/RDS).

@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% from "_ui.html" import icon %}
+{% block title %}ניהול השירות{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><p class="eyebrow">מספרים בלבד, בלי נתונים מתוך הבניינים</p><h1>ניהול השירות</h1></div>
+</div>
+
+<section class="stats">
+  <div class="stat">
+    <span class="stat-label"><span class="dot"></span>בניינים</span>
+    <span class="stat-value num">{{ tenants | length }}</span>
+    <span class="stat-sub">{{ usage.values() | selectattr("saved") | list | length }} עם שמירה</span>
+  </div>
+  <div class="stat">
+    <span class="stat-label"><span class="dot"></span>משתמשים</span>
+    <span class="stat-value num">{{ logins }}</span>
+    <span class="stat-sub">{{ tenants | sum(attribute="residents") }} דיירים · {{ tenants | sum(attribute="viewers") }} צפייה · {{ tenants | sum(attribute="treasurers") }} גזברים</span>
+  </div>
+  <div class="stat">
+    <span class="stat-label"><span class="dot"></span>אחסון</span>
+    <span class="stat-value num" dir="ltr">{{ "%.1f" | format((usage.values() | sum(attribute="bytes")) / 1048576) }} MB</span>
+    <span class="stat-sub">{{ usage.values() | sum(attribute="files") }} קבצים</span>
+  </div>
+</section>
+
+{% if issued %}
+<section class="card stack" style="max-width: 640px">
+  <h2>הסיסמה של {{ issued.email }}</h2>
+  <p class="hint">חד-פעמית: מוצגת רק עכשיו ולא נשמרת.</p>
+  <p class="num" dir="ltr" style="font-size: 1.3rem; font-weight: 600; text-align: center">{{ issued.password }}</p>
+  <div class="row">
+    <a class="btn wa" href="https://wa.me/?text={{ issued.text | urlencode }}" target="_blank" rel="noopener">{{ icon("chat", "i-sm") }}שליחה בוואטסאפ</a>
+    <a class="btn" href="{{ issued.mailto }}">{{ icon("file", "i-sm") }}שליחה במייל</a>
+  </div>
+</section>
+{% endif %}
+{% if notice %}<div class="banner ok">{{ icon("check") }}{{ notice }}</div>{% endif %}
+
+<section class="card flush">
+  <div class="card-head"><h2>בניינים</h2></div>
+  {% if tenants %}
+  <ul class="list" style="margin-top: 8px">
+    {% for b in tenants %}
+    {% set u = usage.get(b.id, {}) %}
+    <li>
+      <div class="list-main">
+        <b>{{ b.name }}</b>
+        <small>{{ b.treasurers }} גזברים · {{ b.residents }} דיירים · {{ b.viewers }} צפייה · נוצר {{ b.created_at[:10] | date_he }}</small>
+      </div>
+      <div class="list-end">
+        <small class="muted" dir="ltr">{{ u.saved or "—" }} · {{ "%.0f" | format((u.bytes or 0) / 1024) }} KB</small>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <div class="empty">{{ icon("building") }}<p>אין עדיין בניינים.</p></div>
+  {% endif %}
+</section>
+
+<form method="post" action="/admin/buildings" class="card stack" style="max-width: 640px">
+  <h2>בניין חדש</h2>
+  <p class="hint">נוצר עם הגזבר שלו. אם למייל כבר יש כניסה, היא נשארת כמו שהיא.</p>
+  <div class="fields">
+    <label class="field"><span>שם הבניין</span><input name="name" required maxlength="80"></label>
+    <label class="field"><span>מספר דירות</span><input name="apartments" type="number" min="1" max="500" value="12" required></label>
+    <label class="field"><span>מייל הגזבר</span><input name="email" type="email" dir="ltr" required autocomplete="off"></label>
+  </div>
+  <div class="form-actions"><button class="btn primary">{{ icon("plus") }}יצירה</button></div>
+</form>
+{% endblock %}

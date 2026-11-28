@@ -8,10 +8,14 @@ from unittest import mock
 from urllib.parse import urlencode
 
 import auth
+import control
+import db
 import ledger
+from control import RESIDENT, TREASURER, VIEWER
 
 KEY = b"k" * 32
 NOW = datetime(2026, 3, 1, 10, 0)
+ROOT = "root@example.com"
 
 
 class AccessTest(unittest.TestCase):
@@ -24,27 +28,46 @@ class AccessTest(unittest.TestCase):
         import main
         cls.main = main
         auth._hmac_key = KEY
-        with main.store.write() as conn:
-            ledger.add_user(conn, "viewer@example.com", auth.VIEWER, None, NOW)
-            ledger.add_user(conn, "resident@example.com", auth.RESIDENT, 3, NOW)
+        cls.a, a = cls.building("Building A", "treasurer@example.com")
+        cls.b, _ = cls.building("Building B", "other@example.com")
+        with main.control_store().write() as conn:
+            control.add_member(conn, cls.a, "viewer@example.com", VIEWER, None, NOW)
+            control.add_member(conn, cls.a, "resident@example.com", RESIDENT, 3, NOW)
+            for tid in (cls.a, cls.b):
+                control.add_member(conn, tid, "multi@example.com", VIEWER, None, NOW)
+        with a.write() as conn:
             paid = {"amount": 25000, "method": "transfer", "period": "2026-01", "paid_on": date(2026, 1, 5), "now": NOW}
             cls.mine = ledger.record_payment(conn, apt_id=3, **paid)
             cls.theirs = ledger.record_payment(conn, apt_id=5, **paid)
+
+    @classmethod
+    def building(cls, name: str, treasurer: str):
+        tid = control.new_tid()
+        _, wrapped = control.new_tenant_key(cls.main.master_key(), tid)
+        with cls.main.control_store().write() as conn:
+            control.add_tenant(conn, tid, name, wrapped, NOW)
+            control.add_member(conn, tid, treasurer, TREASURER, None, NOW)
+        store = cls.main.building_store(tid, wrapped)
+        with store.write() as conn:
+            db.save_settings(conn, {"building_name": name})
+        return tid, store
 
     @classmethod
     def tearDownClass(cls):
         auth._hmac_key = None
         cls.data.cleanup()
 
-    def call(self, method: str, path: str, who: str, form: dict | None = None) -> tuple[int, str]:
-        kind = auth.TREASURER if who == "treasurer@example.com" else auth.MEMBER
-        cookie = auth.sign_session(who, kind, int(time.time()) + 60, KEY)
+    def call(self, method: str, path: str, who: str, form: dict | None = None, building: str = "") -> tuple[int, str]:
+        kind = auth.SUPERADMIN if who == ROOT else auth.MEMBER
+        cookie = f"{auth.SESSION_COOKIE}={auth.sign_session(who, kind, int(time.time()) + 60, KEY)}"
+        if building:
+            cookie += f"; {self.main.BUILDING_COOKIE}={building}"
         path, _, query = path.partition("?")
         body = urlencode(form or {}).encode()
         scope = {
             "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "scheme": "https",
             "method": method, "path": path, "raw_path": path.encode(), "query_string": query.encode(), "root_path": "",
-            "headers": [(b"host", b"test"), (b"cookie", f"{auth.SESSION_COOKIE}={cookie}".encode()),
+            "headers": [(b"host", b"test"), (b"cookie", cookie.encode()),
                         (b"content-type", b"application/x-www-form-urlencoded")],
             "client": ("127.0.0.1", 1), "server": ("test", 443),
         }
@@ -57,23 +80,28 @@ class AccessTest(unittest.TestCase):
             sent.append(message)
 
         asyncio.run(self.main.app(scope, receive, send))
+        self.headers = dict(sent[0]["headers"])
         return sent[0]["status"], b"".join(m.get("body", b"") for m in sent[1:]).decode(errors="replace")
 
-    def status(self, method: str, path: str, who: str, form: dict | None = None) -> int:
-        return self.call(method, path, who, form)[0]
+    def status(self, method: str, path: str, who: str, form: dict | None = None, building: str = "") -> int:
+        return self.call(method, path, who, form, building)[0]
 
     def test_policy(self):
         names = [r.name for r in self.main.app.routes if hasattr(r, "methods")]
         self.assertEqual(len(names), len(set(names)), "ACCESS is keyed by route name")
-        self.assertLessEqual(set(self.main.ACCESS), set(names), "ACCESS names a route that does not exist")
+        self.assertLessEqual(set(self.main.ACCESS) | self.main.ADMIN | self.main.PUBLIC, set(names),
+                             "a listed route does not exist")
+        self.assertEqual(self.main.ADMIN & (set(self.main.ACCESS) | self.main.PUBLIC), set())
         allowed = lambda role: {n for n, roles in self.main.ACCESS.items() if role in roles}  # noqa: E731
-        self.assertEqual(allowed(auth.RESIDENT), {
-            "home", "more", "receipt_pdf", "apartment_statement", "expenses_page", "expense_file", "summary_pdf",
-            "my_apartment", "save_my_apartment",
+        self.assertEqual(allowed(RESIDENT), {
+            "more", "switch_building", "receipt_pdf", "apartment_statement", "expenses_page", "expense_file",
+            "summary_pdf", "my_apartment", "save_my_apartment",
         })
         changes = {r.name for r in self.main.app.routes if set(getattr(r, "methods", ())) - {"GET", "HEAD"}}
-        self.assertEqual(allowed(auth.VIEWER) & changes, set(), "a viewer can change nothing")
-        self.assertEqual(allowed(auth.RESIDENT) & changes, {"save_my_apartment"})
+        self.assertEqual(allowed(VIEWER) & changes, {"switch_building"})
+        self.assertEqual(allowed(RESIDENT) & changes, {"switch_building", "save_my_apartment"})
+        self.assertEqual(self.main.ADMIN & changes, {"create_building"})
+        self.assertEqual(self.main.PUBLIC & changes, set())
 
     def test_viewer_cannot_change_anything(self):
         self.assertEqual(self.status("POST", "/marks", "viewer@example.com"), 403)
@@ -81,9 +109,21 @@ class AccessTest(unittest.TestCase):
         self.assertEqual(self.status("POST", "/marks", "treasurer@example.com"), 400)
 
     def test_unknown_login_gets_nothing(self):
-        for path in ("/grid", "/me", "/expenses"):
+        for path in ("/grid", "/me", "/expenses", "/admin"):
             with self.subTest(path):
                 self.assertEqual(self.status("GET", path, "stranger@example.com"), 403)
+
+    def test_buildings_are_separate(self):
+        # The building cookie only chooses among the user's own buildings.
+        self.assertIn("Building A", self.call("GET", "/settings", "treasurer@example.com", building=self.b)[1])
+        self.assertNotIn("Building B", self.call("GET", "/settings", "treasurer@example.com", building=self.b)[1])
+        self.assertIn("Building B", self.call("GET", "/settings", "other@example.com")[1])
+        self.assertEqual(self.status("GET", f"/receipts/{self.mine}/pdf", "other@example.com"), 400)
+        self.assertIn("Building B", self.call("GET", "/grid", "multi@example.com", building=self.b)[1])
+        self.assertIn("Building A", self.call("GET", "/grid", "multi@example.com", building=self.a)[1])
+        self.assertEqual(self.status("POST", "/building", "treasurer@example.com", {"tid": self.b}), 403)
+        self.assertEqual(self.status("POST", "/building", "multi@example.com", {"tid": self.b}), 303)
+        self.assertIn(f"{self.main.BUILDING_COOKIE}={self.b}".encode(), self.headers[b"set-cookie"])
 
     def test_resident_reaches_only_their_apartment(self):
         who = "resident@example.com"
@@ -105,15 +145,15 @@ class AccessTest(unittest.TestCase):
         self.assertEqual(self.status("POST", "/me", who, {"occupant": "Dana Test", "phone": "050-1234567"}), 303)
         self.assertEqual(self.status("POST", "/me", who, {"occupant": "x", "phone": "call me"}), 400)
         self.assertEqual(self.status("POST", "/apartments", who, {"phone_5": "050-0000000"}), 403)
-        with self.main.store.read() as conn:
+        with self.main._buildings[self.a].read() as conn:
             row = conn.execute("SELECT occupant, phone, monthly_fee FROM apartments WHERE id = 3").fetchone()
-        self.assertEqual(tuple(row), ("Dana Test", "050-1234567", ledger.db.DEFAULT_FEE))
+        self.assertEqual(tuple(row), ("Dana Test", "050-1234567", db.DEFAULT_FEE))
 
     def test_resident_summary_has_no_apartments(self):
-        seen = {}
+        seen = []
 
         def capture(sm, *_args):
-            seen[len(seen)] = list(sm["apartments"])
+            seen.append(list(sm["apartments"]))
             return b"%PDF"
 
         with mock.patch.object(self.main.pdf, "summary_pdf", capture):
@@ -123,20 +163,45 @@ class AccessTest(unittest.TestCase):
         self.assertTrue(seen[1])
 
     def test_users_page(self):
-        form = {"email": "New.Person@Example.com", "role": auth.RESIDENT, "apt_id": "4"}
+        t = "treasurer@example.com"
+        form = {"email": "New.Person@Example.com", "role": RESIDENT, "apt_id": "4"}
         self.assertEqual(self.status("POST", "/users", "viewer@example.com", form), 403)
-        status, page = self.call("POST", "/users", "treasurer@example.com", form)
+        status, page = self.call("POST", "/users", t, form)
         self.assertEqual(status, 200)
         self.assertIn("new.person@example.com", page)
-        self.assertEqual(self.status("POST", "/users", "treasurer@example.com", form), 400)
+        self.assertEqual(self.status("POST", "/users", t, form), 400)
         self.assertEqual(self.status("GET", "/me", "new.person@example.com"), 200)
         # A viewer's invite goes to no apartment's phone, even though the form sends an apartment.
-        status, page = self.call("POST", "/users", "treasurer@example.com",
-                                 {"email": "guest@example.com", "role": auth.VIEWER, "apt_id": "3"})
-        self.assertEqual(status, 200)
+        status, page = self.call("POST", "/users", t, {"email": "guest@example.com", "role": VIEWER, "apt_id": "3"})
         self.assertIn('href="https://wa.me/?text=', page)
-        self.assertEqual(self.status("POST", "/users/remove", "treasurer@example.com", {"email": form["email"]}), 200)
+        self.assertEqual(self.status("POST", "/users/remove", t, {"email": form["email"]}), 200)
         self.assertEqual(self.status("GET", "/me", "new.person@example.com"), 403)
+        self.assertEqual(self.status("POST", "/users/remove", t, {"email": t}), 400)
+
+    def test_a_treasurer_cannot_take_over_a_login_from_another_building(self):
+        t = "treasurer@example.com"
+        with mock.patch.object(auth, "reset_login") as reset, mock.patch.object(auth, "disable_login") as disable:
+            self.assertEqual(self.status("POST", "/users", t, {"email": "other@example.com", "role": VIEWER}), 200)
+            self.assertEqual(self.status("POST", "/users/reset", t, {"email": "other@example.com"}), 400)
+            self.assertEqual(self.status("POST", "/users/remove", t, {"email": "other@example.com"}), 200)
+        reset.assert_not_called()
+        disable.assert_not_called()
+        self.assertIn("Building B", self.call("GET", "/settings", "other@example.com")[1])
+
+    def test_superadmin_sees_counts_not_buildings(self):
+        status, page = self.call("GET", "/admin", ROOT)
+        self.assertEqual(status, 200)
+        self.assertNotIn("treasurer@example.com", page)
+        self.assertEqual(self.status("GET", "/grid", ROOT), 403)
+        self.assertEqual(self.status("GET", "/admin", "treasurer@example.com"), 403)
+        self.assertEqual(self.call("GET", "/", ROOT)[0], 302)
+        self.assertEqual(self.headers[b"location"], b"/admin")
+        form = {"name": "Building C", "apartments": "20", "email": "c@example.com"}
+        self.assertEqual(self.status("POST", "/admin/buildings", "treasurer@example.com", form), 403)
+        self.assertEqual(self.status("POST", "/admin/buildings", ROOT, form), 200)
+        status, page = self.call("GET", "/apartments", "c@example.com")
+        self.assertIn("Building C", page)
+        self.assertIn("20 דירות", page)
 
     def test_every_page_renders(self):
         pages = {
@@ -144,6 +209,7 @@ class AccessTest(unittest.TestCase):
                                       "/settings", "/users"),
             "viewer@example.com": ("/grid", "/todo", "/expenses", "/accounts", "/receipts", "/apartments", "/more"),
             "resident@example.com": ("/me", "/expenses", "/more"),
+            ROOT: ("/admin",),
         }
         for who, paths in pages.items():
             for path in paths:

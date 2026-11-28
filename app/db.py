@@ -127,16 +127,6 @@ CREATE TABLE IF NOT EXISTS bank_statements (
   date    TEXT PRIMARY KEY,
   balance INTEGER NOT NULL
 );
-
--- Logins other than the treasurer's (that one is the Cognito group), and what they
--- may see. A login with no row here gets no access at all.
-CREATE TABLE IF NOT EXISTS users (
-  email      TEXT PRIMARY KEY COLLATE NOCASE,
-  role       TEXT NOT NULL CHECK (role IN ('viewer','resident')),
-  apt_id     INTEGER REFERENCES apartments(id),
-  created_at TEXT NOT NULL,
-  CHECK ((role = 'resident') = (apt_id IS NOT NULL))
-);
 """
 
 SCHEMA = SCHEMA.replace("{payments}", PAYMENTS)

@@ -129,6 +129,7 @@ function countPicks() {
 }
 
 document.addEventListener("change", (event) => {
+  if (event.target.matches("[data-autosubmit]")) event.target.form.requestSubmit();
   if (event.target.closest("[data-toggles]")) syncToggles();
   if (event.target.matches("select[data-apartment]")) applyApartment(event.target);
   if (event.target.matches("[data-check-all]")) {

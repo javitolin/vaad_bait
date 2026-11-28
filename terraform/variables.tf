@@ -25,6 +25,12 @@ variable "hmac_param" {
   default     = "/vaad/session/hmac-key"
 }
 
+variable "master_param" {
+  description = "SSM SecureString wrapping every building's data key. Written out of band by bootstrap-keys.sh."
+  type        = string
+  default     = "/vaad/master-key"
+}
+
 variable "session_ttl" {
   description = "Session cookie lifetime in seconds."
   type        = number

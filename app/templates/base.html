@@ -40,7 +40,14 @@
 </svg>
 
 <header class="topbar">
-  <a class="brand" href="/"><span class="brand-mark">{{ icon("building") }}</span>ועד הבית{% if role == "viewer" %}<span class="chip">צפייה בלבד</span>{% elif role == "resident" %}<span class="chip">דירה {{ request.state.apt }}</span>{% endif %}</a>
+  <a class="brand" href="/"><span class="brand-mark">{{ icon("building") }}</span>{% if buildings | length < 2 %}{{ building or "ועד הבית" }}{% endif %}{% if role == "viewer" %}<span class="chip">צפייה בלבד</span>{% elif role == "resident" %}<span class="chip">דירה {{ request.state.apt }}</span>{% endif %}</a>
+  {% if buildings | length > 1 %}
+  <form method="post" action="/building" class="building-pick">
+    <select name="tid" aria-label="בניין" data-autosubmit>
+      {% for tid, name in buildings %}<option value="{{ tid }}" {{ "selected" if tid == request.state.tid }}>{{ name }}</option>{% endfor %}
+    </select>
+  </form>
+  {% endif %}
   <nav class="nav" aria-label="ניווט">
     {% if role == "resident" %}
     <a href="/me" {{ 'aria-current=page' if path.startswith('/me') }}>{{ icon("home") }}הדירה שלי</a>
@@ -55,6 +62,7 @@
     {% if editor %}<a href="/settings" class="wide-only" {{ 'aria-current=page' if path.startswith('/settings') }}>{{ icon("settings") }}הגדרות</a>{% endif %}
     <a href="/more" class="narrow-only" {{ 'aria-current=page' if path.startswith(('/more', '/receipts', '/apartments', '/settings', '/users')) }}>{{ icon("settings") }}עוד</a>
     {% endif %}
+    {% if superadmin %}<a href="/admin" class="{{ 'wide-only' if role }}" {{ 'aria-current=page' if path.startswith('/admin') }}>{{ icon("settings") }}ניהול</a>{% endif %}
   </nav>
   <a class="logout" href="/auth/logout" title="יציאה" aria-label="יציאה">{{ icon("logout") }}</a>
 </header>

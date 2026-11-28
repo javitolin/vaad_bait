@@ -101,6 +101,7 @@ small, .muted { color: var(--muted); }
 }
 .nav a:hover { background: var(--surface-2); color: var(--text); }
 .nav a[aria-current="page"] { background: var(--brand-soft); color: var(--brand-strong); }
+.building-pick select { width: auto; padding: 6px 10px; font-size: 0.85rem; }
 .topbar .logout { margin-inline-start: auto; color: var(--muted); display: flex; padding: 8px; border-radius: 10px; }
 .topbar .logout:hover { background: var(--surface-2); color: var(--text); }
 

@@ -26,8 +26,11 @@ resource "aws_s3_bucket_versioning" "vaad" {
   }
 }
 
-# Only the database file churns: keep its 30 newest previous versions. Receipts,
-# vendor files and summaries are never pruned.
+# Only the database files churn: keep their 30 newest previous versions. Receipts,
+# vendor files and summaries are never pruned. Each building's database sits under
+# its own t/<id>/ prefix and prefixes take no wildcards, so they are matched by the
+# kind=db tag every save carries. The db/ rule covers the single-building file from
+# before, kept as a backup.
 resource "aws_s3_bucket_lifecycle_configuration" "vaad" {
   bucket = aws_s3_bucket.vaad.id
 
@@ -36,6 +39,21 @@ resource "aws_s3_bucket_lifecycle_configuration" "vaad" {
     status = "Enabled"
     filter {
       prefix = "db/"
+    }
+    noncurrent_version_expiration {
+      noncurrent_days           = 1
+      newer_noncurrent_versions = 30
+    }
+  }
+
+  rule {
+    id     = "db-tagged-keep-30-backups"
+    status = "Enabled"
+    filter {
+      tag {
+        key   = "kind"
+        value = "db"
+      }
     }
     noncurrent_version_expiration {
       noncurrent_days           = 1

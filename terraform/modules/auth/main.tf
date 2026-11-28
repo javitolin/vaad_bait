@@ -53,10 +53,11 @@ resource "aws_cognito_user_pool" "vaad" {
   }
 }
 
-# The app reads this group from the ID token: members can change data, every
-# other user signs in read-only. Membership is set with `make set-role`.
-resource "aws_cognito_user_group" "treasurer" {
-  name         = "treasurer"
+# The service owner: the /admin page. The app reads it from the ID token; what
+# anyone may do inside a building comes from the app's own memberships.
+# Set with `make superadmin`; the Lambda cannot add anyone to it.
+resource "aws_cognito_user_group" "superadmin" {
+  name         = "superadmin"
   user_pool_id = aws_cognito_user_pool.vaad.id
 }
 

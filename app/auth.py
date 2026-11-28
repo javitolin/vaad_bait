@@ -33,12 +33,10 @@ ISSUER = f"https://cognito-idp.{REGION}.amazonaws.com/{USER_POOL_ID}"
 REDIRECT_URI = f"{SITE_URL}/auth/callback"
 SESSION_COOKIE = "vaad_user"
 
-# Members of this Cognito group are the admins. Every other login is a "member",
-# whose role and apartment come from the users table on each request.
-TREASURER = "treasurer"
+# Members of this Cognito group run the service (the /admin page). What anyone
+# may do inside a building comes from their membership there, on each request.
+SUPERADMIN = "superadmin"
 MEMBER = "member"
-VIEWER = "viewer"
-RESIDENT = "resident"
 
 _jwks_client = None
 _hmac_key = None
@@ -67,7 +65,7 @@ def session_user(cookie: str | None, key: bytes | None = None) -> tuple[str, str
     rest, _, expires = payload.rpartition("|")
     email, _, role = rest.rpartition("|")
     expected = hmac.new(key or _secret(), payload.encode(), hashlib.sha256).hexdigest()
-    if not email or role not in (TREASURER, MEMBER) or not hmac.compare_digest(digest, expected):
+    if not email or role not in (SUPERADMIN, MEMBER) or not hmac.compare_digest(digest, expected):
         return None
     if not expires.isdigit() or int(expires) < time.time():
         return None
@@ -158,7 +156,7 @@ def callback(query: dict, cookies: dict):
     except jwt.PyJWTError as exc:
         return _error(401, f"Token rejected: {exc}")
 
-    role = TREASURER if TREASURER in claims.get("cognito:groups", []) else MEMBER
+    role = SUPERADMIN if SUPERADMIN in claims.get("cognito:groups", []) else MEMBER
     expires = int(time.time()) + SESSION_TTL
     email = claims.get("email") or claims.get("cognito:username") or "unknown"
     next_path = urllib.parse.unquote(cookies.get("next", "/"))
@@ -179,10 +177,11 @@ def logout() -> RedirectResponse:
     return response
 
 
-# --- logins the treasurer hands out ---------------------------------------------
+# --- logins treasurers hand out --------------------------------------------------
 # The Lambda may create, enable, disable and reset logins, but not add anyone to
-# the treasurer group, and it refuses to touch a treasurer's login: a bug here
-# can never mint or take over an admin.
+# the superadmin group, and it refuses to touch a superadmin's login: a bug here
+# can never mint or take over the service's admin. Callers also refuse a login
+# that belongs to another building (control.elsewhere).
 
 def _idp():
     return boto3.client("cognito-idp", region_name=REGION)
@@ -194,14 +193,15 @@ def _one_time_password() -> str:
     return f"Vaad{secrets.randbelow(10)}-" + "".join(secrets.choice(alphabet) for _ in range(12))
 
 
-def _refuse_treasurer(idp, email: str) -> None:
+def _refuse_superadmin(idp, email: str) -> None:
     groups = idp.admin_list_groups_for_user(UserPoolId=USER_POOL_ID, Username=email)["Groups"]
-    if any(g["GroupName"] == TREASURER for g in groups):
-        raise Invalid(f"{email} הוא גזבר; את הכניסה שלו מנהלים מהטרמינל.")
+    if any(g["GroupName"] == SUPERADMIN for g in groups):
+        raise Invalid(f"את הכניסה של {email} מנהלים מהטרמינל.")
 
 
-def issue_password(email: str) -> str:
-    """Creates the login, or re-enables an existing one, with a one-time password to hand over."""
+def create_login(email: str) -> str | None:
+    """A new login with a one-time password to hand over, or None if the email
+    already has one: an existing login is never changed by being added somewhere."""
     password = _one_time_password()
     if not USER_POOL_ID:  # make dev: there is no Cognito
         return password
@@ -212,9 +212,19 @@ def issue_password(email: str) -> str:
             UserAttributes=[{"Name": "email", "Value": email}, {"Name": "email_verified", "Value": "true"}],
         )
     except idp.exceptions.UsernameExistsException:
-        _refuse_treasurer(idp, email)
-        idp.admin_enable_user(UserPoolId=USER_POOL_ID, Username=email)
-        idp.admin_set_user_password(UserPoolId=USER_POOL_ID, Username=email, Password=password, Permanent=False)
+        return None
+    return password
+
+
+def reset_login(email: str) -> str:
+    """Re-enables the login with a new one-time password."""
+    password = _one_time_password()
+    if not USER_POOL_ID:
+        return password
+    idp = _idp()
+    _refuse_superadmin(idp, email)
+    idp.admin_enable_user(UserPoolId=USER_POOL_ID, Username=email)
+    idp.admin_set_user_password(UserPoolId=USER_POOL_ID, Username=email, Password=password, Permanent=False)
     return password
 
 
@@ -223,7 +233,7 @@ def disable_login(email: str) -> None:
         return
     idp = _idp()
     try:
-        _refuse_treasurer(idp, email)
+        _refuse_superadmin(idp, email)
         idp.admin_disable_user(UserPoolId=USER_POOL_ID, Username=email)
     except idp.exceptions.UserNotFoundException:
         pass

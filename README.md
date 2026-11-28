@@ -30,7 +30,7 @@ DNS for `asadodevculture.com` lives at the registrar, so two records are added b
     cp terraform/backend.hcl.example terraform/backend.hcl
     cp terraform/terraform.tfvars.example terraform/terraform.tfvars
     make venv && make layers
-    make keys                                           # session key -> SSM
+    make keys                                           # session + master keys -> SSM
     make init
     cd terraform && terraform apply -target=module.cdn.aws_acm_certificate.vaad
 
@@ -39,23 +39,30 @@ Add the printed `acm_validation_record` CNAME at the registrar and wait for
 
     make apply
 
-Point a `vaad` CNAME at the `distribution_domain` output, create your user, and sign in:
+Point a `vaad` CNAME at the `distribution_domain` output, create your user, make
+it the service owner, and sign in:
 
     make add-user EMAIL=you@example.com
+    make superadmin EMAIL=you@example.com
 
-Then, in the app, fill in the apartments and **Settings** (building name, treasurer,
-the month dues start, the WhatsApp message).
+On the **admin page** (ניהול), create a building with its treasurer (yourself, or
+someone else, who gets a one-time password). In the building, fill in the
+apartments and **Settings** (treasurer, the month dues start, the WhatsApp message).
 
-Everyone else is added on the **users page** (Settings → משתמשים): read-only
-logins (committee, auditor) and residents bound to their apartment. The page
-creates the login and shows a one-time password to send by WhatsApp or email.
+Everyone else is added on the building's **users page** (Settings → משתמשים):
+treasurers, read-only logins (committee, auditor) and residents bound to their
+apartment. The page creates the login and shows a one-time password to send by
+WhatsApp or email.
+
+**The master key** (SSM `/vaad/master-key`) unlocks every building's data and
+exists nowhere else. Don't delete or overwrite it.
 
 ## Day to day
 
     make dev      # localhost:8000 against .devdata/, login skipped
     make test
     make apply    # ships infrastructure and app code changes
-    make backup   # copy the live database to backups/
+    make backup   # every live database, decrypted, into backups/<time>/
 
 ## Rules that keep the books trustworthy
 
@@ -64,8 +71,10 @@ creates the login and shows a one-time password to send by WhatsApp or email.
 - **Voiding** writes a new `-void.pdf` key; the PDF the resident already has stays as it was.
 - **No `s3:DeleteObject`** in the Lambda role.
 - `DEV_USER` turns login off for `make dev`; the app refuses to start on Lambda if it is set.
-  `DEV_ROLE=member make dev` shows the app as dev@example.com's row on the users page.
-- **Every route is closed to everyone but the treasurer** unless `ACCESS` in `main.py`
-  opens it to a role; a resident's routes also check the apartment is theirs.
+  Locally dev@example.com is a superadmin; its memberships in `.devdata/control/` decide the rest.
+- **Every route is closed to everyone but the building's treasurer** unless `ACCESS` in
+  `main.py` opens it to a role; a resident's routes also check the apartment is theirs.
+- **Buildings never see each other.** The building comes only from the user's own
+  memberships, and each building's files are encrypted with its own key, bound to their path.
 - Form posts go through `fetch` with an `x-amz-content-sha256` header, because CloudFront
   signs requests to the function URL and Lambda rejects unsigned bodies.

@@ -1,5 +1,7 @@
+import base64
 import hashlib
 import os
+from contextvars import ContextVar
 from datetime import date, datetime
 from typing import Annotated
 from urllib.parse import quote, urlencode
@@ -14,40 +16,85 @@ from fastapi.templating import Jinja2Templates
 from mangum import Mangum
 
 import auth
+import control
 import db
 import ledger
 import pdf
+from control import RESIDENT, TREASURER, VIEWER
 from ledger import Invalid
 from store import Conflict, Store
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TZ = ZoneInfo("Asia/Jerusalem")
 
-# Set only by `make dev`. Refused on Lambda so a stray variable can never
-# switch login off in production.
+# Set only by `make dev`, as a superadmin. Refused on Lambda so a stray variable
+# can never switch login off in production.
 DEV_USER = os.environ.get("DEV_USER", "")
 if DEV_USER and os.environ.get("AWS_LAMBDA_FUNCTION_NAME"):
     raise RuntimeError("DEV_USER must not be set on Lambda")
-# treasurer, or member: then dev@example.com's row on the users page decides.
-DEV_ROLE = os.environ.get("DEV_ROLE", auth.TREASURER)
 
 BUCKET = os.environ.get("BUCKET")
-store = Store(os.environ.get("DATA_DIR", "/tmp/vaad"), boto3.client("s3") if BUCKET else None, BUCKET)
+S3 = boto3.client("s3") if BUCKET else None
+DATA_DIR = os.environ.get("DATA_DIR", "/tmp/vaad")
+MASTER_PARAM = os.environ.get("MASTER_PARAM", "")
+BUILDING_COOKIE = "vaad_building"
 
-VIEWER, RESIDENT = auth.VIEWER, auth.RESIDENT
+_master: bytes | None = None
+_control: Store | None = None
+_buildings: dict[str, Store] = {}
+_current: ContextVar[Store] = ContextVar("building")
+
+
+def master_key() -> bytes:
+    global _master
+    if _master is None:
+        _master = base64.b64decode(boto3.client("ssm").get_parameter(
+            Name=MASTER_PARAM, WithDecryption=True)["Parameter"]["Value"]) if S3 else control.DEV_MASTER
+    return _master
+
+
+def control_store() -> Store:
+    global _control
+    if _control is None:
+        _control = Store(os.path.join(DATA_DIR, "control"), S3, BUCKET, prefix="control/", key=master_key(),
+                         db_name="control.sqlite", connect=control.connect)
+    return _control
+
+
+def building_store(tid: str, wrapped: bytes) -> Store:
+    if tid not in _buildings:
+        _buildings[tid] = Store(os.path.join(DATA_DIR, "t", tid), S3, BUCKET, prefix=f"t/{tid}/",
+                                key=control.unwrap(master_key(), tid, wrapped))
+    return _buildings[tid]
+
+
+class CurrentBuilding:
+    """The store of the building this request is for. Only the middleware sets it,
+    from the session's own memberships, so no route ever picks a building itself."""
+
+    def __getattr__(self, name):
+        return getattr(_current.get(), name)
+
+
+store = CurrentBuilding()
+
 MEMBERS = {VIEWER, RESIDENT}
-# Who besides the treasurer may open each route, by its function name. A route
-# missing here is the treasurer's alone, so a new route starts closed. Routes a
-# resident may open check the apartment with own().
+# Who besides a building's treasurer may open each route, by its function name. A
+# route missing here is the treasurer's alone, so a new route starts closed. Routes
+# a resident may open check the apartment with own().
 ACCESS = {
-    "home": MEMBERS, "more": MEMBERS,
+    "more": MEMBERS, "switch_building": MEMBERS,
     "grid": {VIEWER}, "todo": {VIEWER}, "receipts": {VIEWER}, "print_receipts": {VIEWER}, "receipt": {VIEWER},
     "apartments": {VIEWER}, "accounts": {VIEWER},
     "receipt_pdf": MEMBERS, "apartment_statement": MEMBERS,
     "expenses_page": MEMBERS, "expense_file": MEMBERS, "summary_pdf": MEMBERS,
     "my_apartment": {RESIDENT}, "save_my_apartment": {RESIDENT},
 }
-PUBLIC = {"login", "callback", "logout"}
+# Open to anyone signed in: home only redirects by role.
+PUBLIC = {"login", "callback", "logout", "home"}
+# The service owner's pages, for superadmins only, whatever their role in a building.
+# A superadmin gets into a building's pages only through a membership there.
+ADMIN = {"admin", "create_building"}
 
 
 class Forbidden(Exception):
@@ -57,9 +104,12 @@ class Forbidden(Exception):
 def authorize(request: Request) -> None:
     name = request.scope["route"].name
     role = getattr(request.state, "role", None)
-    if name in PUBLIC or role == auth.TREASURER or role in ACCESS.get(name, ()):
-        return
-    raise Forbidden()
+    if name in ADMIN:
+        allowed = getattr(request.state, "superadmin", False)
+    else:
+        allowed = name in PUBLIC or role == TREASURER or role in ACCESS.get(name, ())
+    if not allowed:
+        raise Forbidden()
 
 
 def own(request: Request, apt_id: int, missing: str) -> None:
@@ -74,7 +124,8 @@ templates = Jinja2Templates(directory=os.path.join(HERE, "templates"))
 templates.env.filters.update(money=ledger.money, period_he=ledger.period_he, periods_he=ledger.periods_he,
                              period_add=ledger.period_add, date_he=ledger.date_he,
                              shekels=lambda agorot: f"{round(agorot / 100):,}")
-templates.env.globals.update(METHOD_HE=ledger.METHOD_HE, METHOD_SHORT=ledger.METHOD_SHORT, MONTHS_HE=ledger.MONTHS_HE)
+templates.env.globals.update(METHOD_HE=ledger.METHOD_HE, METHOD_SHORT=ledger.METHOD_SHORT, MONTHS_HE=ledger.MONTHS_HE,
+                             ROLES_HE=control.ROLES_HE)
 # Changes with the files, so a browser never keeps running last deploy's JS or CSS.
 templates.env.globals["asset_version"] = hashlib.sha256(b"".join(
     open(os.path.join(HERE, "static", name), "rb").read() for name in ("app.css", "app.js")
@@ -97,8 +148,10 @@ def parse_date(text: str, label: str) -> date:
 
 
 def render(request: Request, name: str, status: int = 200, **context) -> Response:
-    context["role"] = getattr(request.state, "role", None)
-    context["editor"] = context["role"] == auth.TREASURER
+    state = request.state
+    context.update(role=getattr(state, "role", None), building=getattr(state, "building", None),
+                   buildings=getattr(state, "buildings", []), superadmin=getattr(state, "superadmin", False))
+    context["editor"] = context["role"] == TREASURER
     return templates.TemplateResponse(request, name, context, status_code=status)
 
 
@@ -135,25 +188,34 @@ def refresh() -> None:
 async def require_session(request: Request, call_next):
     if request.url.path.startswith(("/auth/", "/static/")):
         return await call_next(request)
-    session = (DEV_USER, DEV_ROLE) if DEV_USER else auth.session_user(request.cookies.get(auth.SESSION_COOKIE))
+    session = (DEV_USER, auth.SUPERADMIN) if DEV_USER else auth.session_user(request.cookies.get(auth.SESSION_COOKIE))
     if not session:
         if request.method != "GET":
             # A fetch() cannot follow a redirect to Cognito; app.js sends the page there.
             return Response(status_code=401)
         target = request.url.path + (f"?{request.url.query}" if request.url.query else "")
         return RedirectResponse("/auth/login?next=" + quote(target), status_code=302)
-    request.state.user, kind = session
-    request.state.role, request.state.apt = auth.TREASURER, None
-    if kind != auth.TREASURER:
-        # Looked up on every request, so removing someone on the users page takes effect at once.
-        with store.read() as conn:
-            member = conn.execute("SELECT role, apt_id FROM users WHERE email = ?", (request.state.user,)).fetchone()
-        if member is None:
-            request.state.role = None
-            return render(request, "error.html", 403, heading="אין גישה",
-                          message=f"למשתמש {request.state.user} אין גישה למערכת. אפשר לפנות לגזבר.")
-        request.state.role, request.state.apt = member["role"], member["apt_id"]
-    return await call_next(request)
+    state = request.state
+    state.user, kind = session
+    state.superadmin = kind == auth.SUPERADMIN
+    # Looked up on every request, so removing someone takes effect at once.
+    with control_store().read() as conn:
+        mine = control.memberships(conn, state.user)
+    # The cookie only picks among the user's own buildings; any other value is ignored.
+    chosen = next((m for m in mine if m["tid"] == request.cookies.get(BUILDING_COOKIE)), mine[0] if mine else None)
+    state.buildings = [(m["tid"], m["name"]) for m in mine]
+    state.tid = state.role = state.apt = state.building = None
+    if chosen is None:
+        if state.superadmin:
+            return await call_next(request)  # authorize() lets them reach /admin only
+        return render(request, "error.html", 403, heading="אין גישה",
+                      message=f"למשתמש {state.user} אין גישה לאף בניין. אפשר לפנות לגזבר.")
+    state.tid, state.role, state.apt, state.building = chosen["tid"], chosen["role"], chosen["apt_id"], chosen["name"]
+    token = _current.set(building_store(chosen["tid"], chosen["wrapped_key"]))
+    try:
+        return await call_next(request)
+    finally:
+        _current.reset(token)
 
 
 @app.get("/auth/login")
@@ -196,7 +258,18 @@ def conflict(request: Request, _exc: Conflict):
 
 @app.get("/")
 def home(request: Request):
-    return RedirectResponse("/me" if request.state.role == RESIDENT else "/grid", 302)
+    role = request.state.role
+    return RedirectResponse("/admin" if role is None else "/me" if role == RESIDENT else "/grid", 302)
+
+
+@app.post("/building")
+def switch_building(request: Request, tid: Annotated[str, Form()]):
+    if tid not in {t for t, _ in request.state.buildings}:
+        raise Forbidden()
+    response = see("/")
+    response.set_cookie(BUILDING_COOKIE, tid, max_age=auth.SESSION_TTL, path="/", secure=True, httponly=True,
+                        samesite="lax")
+    return response
 
 
 @app.get("/grid")
@@ -638,7 +711,7 @@ def save_my_apartment(request: Request, occupant: Annotated[str, Form()] = "", p
     return see("/me?saved=1")
 
 
-# --- users (treasurer only) -----------------------------------------------------
+# --- users (a building's treasurer) ---------------------------------------------
 
 def invite(request: Request, email: str, password: str, phone: str) -> dict:
     """The one-time password, ready to send. It is shown once and never stored."""
@@ -650,17 +723,25 @@ def invite(request: Request, email: str, password: str, phone: str) -> dict:
                                                      quote_via=quote)}
 
 
-def apartment_phone(conn, apt_id: int | None) -> str:
-    row = conn.execute("SELECT phone FROM apartments WHERE id = ?", (apt_id,)).fetchone() if apt_id else None
-    return row[0] if row else ""
-
-
-def users_page(request: Request, issued: dict | None = None, removed: str = "") -> Response:
+def apartment_phone(apt_id: int | None) -> str:
+    if apt_id is None:
+        return ""
     with store.read() as conn:
-        rows = ledger.users(conn)
+        row = conn.execute("SELECT phone FROM apartments WHERE id = ?", (apt_id,)).fetchone()
+    if row is None:
+        raise Invalid(f"אין דירה {apt_id}")
+    return row[0]
+
+
+ALREADY = "ל-{} כבר יש כניסה למערכת: נוסף/ה עם הכניסה הקיימת. אם לא מצליחים להיכנס: \"סיסמה חדשה\"."
+
+
+def users_page(request: Request, issued: dict | None = None, notice: str = "") -> Response:
+    with control_store().read() as conn:
+        rows = control.members(conn, request.state.tid)
+    with store.read() as conn:
         apartments = conn.execute("SELECT * FROM apartments ORDER BY id").fetchall()
-    return render(request, "users.html", users=rows, apartments=apartments, issued=issued, removed=removed,
-                  ROLES_HE=ledger.ROLES_HE)
+    return render(request, "users.html", users=rows, apartments=apartments, issued=issued, notice=notice)
 
 
 @app.get("/users")
@@ -671,30 +752,99 @@ def users(request: Request):
 @app.post("/users")
 def add_user(request: Request, email: Annotated[str, Form()], role: Annotated[str, Form()],
              apt_id: Annotated[str, Form()] = ""):
-    with store.write() as conn:
-        u = ledger.user(conn, ledger.add_user(conn, email, role, int(apt_id) if apt_id.isdigit() else None, now()))
-        phone = apartment_phone(conn, u["apt_id"])
-        # Inside the write: if Cognito refuses, the row is rolled back with it.
-        password = auth.issue_password(u["email"])
-    return users_page(request, issued=invite(request, u["email"], password, phone))
+    apt = int(apt_id) if role == RESIDENT and apt_id.isdigit() else None
+    phone = apartment_phone(apt)
+    with control_store().write() as conn:
+        email = control.add_member(conn, request.state.tid, email, role, apt, now())
+        # Inside the write: if Cognito refuses, the membership is rolled back with it.
+        password = auth.create_login(email)
+    if password is None:
+        return users_page(request, notice=ALREADY.format(email))
+    return users_page(request, issued=invite(request, email, password, phone))
 
 
 @app.post("/users/reset")
 def reset_user(request: Request, email: Annotated[str, Form()]):
-    with store.read() as conn:
-        u = ledger.user(conn, email)
-        phone = apartment_phone(conn, u["apt_id"])
-    password = auth.issue_password(u["email"])
-    return users_page(request, issued=invite(request, u["email"], password, phone))
+    with control_store().read() as conn:
+        u = control.member(conn, request.state.tid, email)
+        # Resetting a login that also belongs to another building would let this
+        # building's treasurer into that one.
+        if control.elsewhere(conn, request.state.tid, u["email"]):
+            raise Invalid(f"{u['email']} רשום/ה גם בבניין אחר. סיסמה חדשה: \"שכחתי סיסמה\" במסך הכניסה.")
+    password = auth.reset_login(u["email"])
+    return users_page(request, issued=invite(request, u["email"], password, apartment_phone(u["apt_id"])))
 
 
 @app.post("/users/remove")
 def remove_user(request: Request, email: Annotated[str, Form()]):
-    with store.write() as conn:
-        u = ledger.user(conn, email)
-        conn.execute("DELETE FROM users WHERE email = ?", (u["email"],))
-        auth.disable_login(u["email"])
-    return users_page(request, removed=u["email"])
+    if email.strip().lower() == request.state.user.lower():
+        raise Invalid("אי אפשר להסיר את עצמך.")
+    tid = request.state.tid
+    with control_store().write() as conn:
+        u = control.member(conn, tid, email)
+        conn.execute("DELETE FROM members WHERE tid = ? AND email = ?", (tid, u["email"]))
+        if not control.elsewhere(conn, tid, u["email"]):
+            auth.disable_login(u["email"])
+    return users_page(request, notice=f"{u['email']} הוסר/ה.")
+
+
+# --- the service owner (superadmin) ----------------------------------------------
+
+def storage_usage() -> dict[str, dict]:
+    """Size, file count and last save per building, from the bucket listing alone:
+    no building's data is opened."""
+    usage: dict[str, dict] = {}
+    if S3:
+        for page in S3.get_paginator("list_objects_v2").paginate(Bucket=BUCKET, Prefix="t/"):
+            for obj in page.get("Contents", []):
+                tid, _, rest = obj["Key"][2:].partition("/")
+                u = usage.setdefault(tid, {"bytes": 0, "files": 0, "saved": ""})
+                u["bytes"] += obj["Size"]
+                u["files"] += 1
+                if rest == "db/vaad.sqlite":
+                    u["saved"] = obj["LastModified"].astimezone(TZ).strftime("%Y-%m-%d %H:%M")
+        return usage
+    root = os.path.join(DATA_DIR, "t")
+    for tid in os.listdir(root) if os.path.isdir(root) else []:
+        files = [os.path.join(d, f) for d, _, names in os.walk(os.path.join(root, tid)) for f in names]
+        database = os.path.join(root, tid, "vaad.sqlite")
+        usage[tid] = {"bytes": sum(os.path.getsize(f) for f in files), "files": len(files),
+                      "saved": datetime.fromtimestamp(os.path.getmtime(database), TZ).strftime("%Y-%m-%d %H:%M")
+                      if os.path.exists(database) else ""}
+    return usage
+
+
+def admin_page(request: Request, issued: dict | None = None, notice: str = "") -> Response:
+    with control_store().read() as conn:
+        buildings = control.overview(conn)
+        logins = conn.execute("SELECT COUNT(DISTINCT email) FROM members").fetchone()[0]
+    return render(request, "admin.html", tenants=buildings, usage=storage_usage(), logins=logins,
+                  issued=issued, notice=notice)
+
+
+@app.get("/admin")
+def admin(request: Request):
+    return admin_page(request)
+
+
+@app.post("/admin/buildings")
+def create_building(request: Request, name: Annotated[str, Form()], apartments: Annotated[int, Form()],
+                    email: Annotated[str, Form()]):
+    if not 1 <= apartments <= 500:
+        raise Invalid("מספר דירות: בין 1 ל-500")
+    tid = control.new_tid()
+    _, wrapped = control.new_tenant_key(master_key(), tid)
+    with control_store().write() as conn:
+        control.add_tenant(conn, tid, name, wrapped, now())
+        email = control.add_member(conn, tid, email, TREASURER, None, now())
+        # Checked above before anything is stored; if this fails, the control rows roll back.
+        with building_store(tid, wrapped).write() as building:
+            ledger.set_apartment_count(building, apartments)
+            db.save_settings(building, {"building_name": name.strip()})
+        password = auth.create_login(email)
+    if password is None:
+        return admin_page(request, notice=ALREADY.format(email))
+    return admin_page(request, issued=invite(request, email, password, ""))
 
 
 @app.get("/more")

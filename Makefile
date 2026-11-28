@@ -8,7 +8,7 @@ endif
 
 VENV := .venv/bin
 
-.PHONY: help venv layers test dev keys init plan apply outputs cert-status add-user set-role disable-user reset-password backup
+.PHONY: help venv layers test dev keys init plan apply outputs cert-status add-user superadmin disable-user reset-password backup
 
 help:
 	@grep -E '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) | sed 's/:.*## /\t/'
@@ -22,10 +22,10 @@ layers: ## build the lambda dependency layer (no container runtime needed)
 test: ## run the unit tests
 	$(VENV)/python -m unittest discover -s tests -t .
 
-dev: ## run the app at localhost:8000 against .devdata/, login skipped
+dev: ## run the app at localhost:8000 against .devdata/, login skipped, as a superadmin
 	DEV_USER=dev@example.com DATA_DIR=.devdata $(VENV)/uvicorn main:app --app-dir app --reload --port 8000
 
-keys: ## write the session HMAC key to SSM (once)
+keys: ## write the session HMAC key and the master key to SSM (once)
 	./scripts/bootstrap-keys.sh
 
 init: ## terraform init against the S3 backend
@@ -44,25 +44,22 @@ cert-status: ## acm validation state
 	@aws acm list-certificates --query "CertificateSummaryList[?DomainName=='$(VAAD_DOMAIN)'].CertificateArn" --output text \
 	  | xargs -I{} aws acm describe-certificate --certificate-arn {} --query 'Certificate.Status' --output text
 
-add-user: ## add a treasurer (residents and viewers: the users page): make add-user EMAIL=you@example.com
+add-user: ## a login for yourself (everyone else: the admin and users pages): make add-user EMAIL=you@example.com
 	@test -n "$(EMAIL)" || { echo "usage: make add-user EMAIL=you@example.com"; exit 1; }
 	@pool=$$(cd terraform && terraform output -raw user_pool_id); \
-	 pw="Vaad-$$($(VENV)/python -c 'import secrets,string;a=string.ascii_letters+string.digits;print("".join(secrets.choice(a) for _ in range(14)))')"; \
+	 pw="Vaad-$$($(VENV)/python -c 'import secrets,string;a=string.ascii_letters+string.digits;print(str(secrets.randbelow(10))+"".join(secrets.choice(a) for _ in range(14)))')"; \
 	 aws cognito-idp admin-create-user --user-pool-id $$pool --username "$(EMAIL)" \
 	   --user-attributes Name=email,Value="$(EMAIL)" Name=email_verified,Value=true \
 	   --message-action SUPPRESS --query 'User.UserStatus' --output text >/dev/null && \
 	 aws cognito-idp admin-set-user-password --user-pool-id $$pool --username "$(EMAIL)" --password "$$pw" && \
-	 $(MAKE) -s set-role EMAIL="$(EMAIL)" ROLE=treasurer && \
 	 echo "" && echo "  user:     $(EMAIL)" && echo "  password: $$pw" && \
 	 echo "  change it at first sign-in, then register a passkey."
 
-set-role: ## treasurer, or member (then the users page decides); next sign-in: make set-role EMAIL=... ROLE=member
-	@case "$(ROLE)" in treasurer) action=admin-add-user-to-group;; member) action=admin-remove-user-from-group;; \
-	   *) echo "usage: make set-role EMAIL=you@example.com ROLE=treasurer|member"; exit 1;; esac; \
-	 test -n "$(EMAIL)" || { echo "usage: make set-role EMAIL=you@example.com ROLE=treasurer|member"; exit 1; }; \
-	 pool=$$(cd terraform && terraform output -raw user_pool_id); \
-	 aws cognito-idp $$action --user-pool-id $$pool --username "$(EMAIL)" --group-name treasurer && \
-	 echo "  $(EMAIL): $(ROLE)"
+superadmin: ## make a login the service owner (the /admin page); next sign-in: make superadmin EMAIL=...
+	@test -n "$(EMAIL)" || { echo "usage: make superadmin EMAIL=you@example.com"; exit 1; }
+	@pool=$$(cd terraform && terraform output -raw user_pool_id); \
+	 aws cognito-idp admin-add-user-to-group --user-pool-id $$pool --username "$(EMAIL)" --group-name superadmin && \
+	 echo "  $(EMAIL): superadmin"
 
 disable-user: ## block a user's sign-in: make disable-user EMAIL=...
 	@test -n "$(EMAIL)" || { echo "usage: make disable-user EMAIL=you@example.com"; exit 1; }
@@ -72,11 +69,10 @@ disable-user: ## block a user's sign-in: make disable-user EMAIL=...
 reset-password: ## reset a password: make reset-password EMAIL=you@example.com
 	@test -n "$(EMAIL)" || { echo "usage: make reset-password EMAIL=you@example.com"; exit 1; }
 	@pool=$$(cd terraform && terraform output -raw user_pool_id); \
-	 pw="Vaad-$$($(VENV)/python -c 'import secrets,string;a=string.ascii_letters+string.digits;print("".join(secrets.choice(a) for _ in range(14)))')"; \
+	 pw="Vaad-$$($(VENV)/python -c 'import secrets,string;a=string.ascii_letters+string.digits;print(str(secrets.randbelow(10))+"".join(secrets.choice(a) for _ in range(14)))')"; \
 	 aws cognito-idp admin-set-user-password --user-pool-id $$pool --username "$(EMAIL)" --password "$$pw" && \
 	 echo "" && echo "  user:     $(EMAIL)" && echo "  password: $$pw" && \
 	 echo "  must be changed at next sign-in. Any passkey already registered still works."
 
-backup: ## download the current database to backups/
-	@mkdir -p backups && bucket=$$(cd terraform && terraform output -raw bucket) && \
-	 aws s3 cp "s3://$$bucket/db/vaad.sqlite" "backups/vaad-$$(date +%Y%m%d-%H%M%S).sqlite"
+backup: ## download the control database and every building's database, decrypted, to backups/
+	@BUCKET=$$(cd terraform && terraform output -raw bucket) $(VENV)/python -I scripts/backup.py

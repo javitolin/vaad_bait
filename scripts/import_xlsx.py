@@ -3,6 +3,9 @@
     .venv/bin/python -I scripts/import_xlsx.py sheet.xlsx                 # local .devdata
     BUCKET=<bucket> .venv/bin/python -I scripts/import_xlsx.py sheet.xlsx  # the live database
 
+Predates multiple buildings (it reads the old single db/vaad.sqlite, which an S3
+Store now refuses without a key); kept as the record of how the data came in.
+
 Months marked "קיבל קבלה" already got a paper receipt, so they become paid
 payments with no new receipt number. Cheques without a receipt yet (Nov-Dec)
 and transfers without a receipt yet (Nov-Dec) become marks, processed on the לטיפול page. Refuses to touch a database

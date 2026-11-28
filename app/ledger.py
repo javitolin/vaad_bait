@@ -385,37 +385,11 @@ def update_contact(conn: sqlite3.Connection, apt_id: int, *, occupant: str, phon
     conn.execute("UPDATE apartments SET occupant = ?, phone = ? WHERE id = ?", (occupant, phone, apt_id))
 
 
-# --- users ----------------------------------------------------------------------
-
-ROLES_HE = {"viewer": "צפייה בלבד", "resident": "דייר"}
-
-
-def users(conn: sqlite3.Connection) -> list[sqlite3.Row]:
-    return conn.execute("SELECT * FROM users ORDER BY role, apt_id, email").fetchall()
-
-
-def add_user(conn: sqlite3.Connection, email: str, role: str, apt_id: int | None, now: datetime) -> str:
-    email = email.strip().lower()
-    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email) or len(email) > 254:
-        raise Invalid(f"כתובת מייל לא תקינה: {email}")
-    if role not in ROLES_HE:
-        raise Invalid(f"תפקיד לא מוכר: {role}")
-    if role == "resident":
-        _apartment(conn, apt_id)
-    else:
-        apt_id = None
-    if conn.execute("SELECT 1 FROM users WHERE email = ?", (email,)).fetchone():
-        raise Invalid(f"{email} כבר קיים. לסיסמה חדשה: \"סיסמה חדשה\" ברשימה.")
-    conn.execute("INSERT INTO users (email, role, apt_id, created_at) VALUES (?, ?, ?, ?)",
-                 (email, role, apt_id, now.isoformat(timespec="seconds")))
-    return email
-
-
-def user(conn: sqlite3.Connection, email: str) -> sqlite3.Row:
-    row = conn.execute("SELECT * FROM users WHERE email = ?", (email.strip(),)).fetchone()
-    if row is None:
-        raise Invalid(f"אין משתמש {email}")
-    return row
+def set_apartment_count(conn: sqlite3.Connection, count: int) -> None:
+    """For a new building, whose database starts with db.APARTMENTS apartments."""
+    conn.execute("DELETE FROM apartments WHERE id > ?", (count,))
+    conn.executemany("INSERT OR IGNORE INTO apartments (id, monthly_fee) VALUES (?, ?)",
+                     [(n, db.DEFAULT_FEE) for n in range(1, count + 1)])
 
 
 def opening_balances(conn: sqlite3.Connection) -> dict[int, int]:

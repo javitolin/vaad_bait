@@ -23,6 +23,7 @@ module "app" {
   client_id      = module.auth.client_id
   user_pool_id   = module.auth.user_pool_id
   hmac_param     = var.hmac_param
+  master_param   = var.master_param
   session_ttl    = var.session_ttl
   layers_dir     = "${path.root}/../layers"
   source_dir     = "${path.root}/../app"

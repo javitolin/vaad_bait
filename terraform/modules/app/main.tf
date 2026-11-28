@@ -6,6 +6,7 @@ variable "cognito_domain" { type = string }
 variable "client_id" { type = string }
 variable "user_pool_id" { type = string }
 variable "hmac_param" { type = string }
+variable "master_param" { type = string }
 variable "session_ttl" { type = number }
 variable "layers_dir" { type = string }
 variable "source_dir" { type = string }
@@ -47,8 +48,9 @@ resource "aws_iam_role_policy" "app" {
     Version = "2012-10-17"
     Statement = [
       {
-        Effect   = "Allow"
-        Action   = ["s3:GetObject", "s3:PutObject"]
+        Effect = "Allow"
+        # PutObjectTagging: database saves carry the tag the lifecycle rule matches.
+        Action   = ["s3:GetObject", "s3:PutObject", "s3:PutObjectTagging"]
         Resource = "${var.bucket_arn}/*"
       },
       {
@@ -59,9 +61,10 @@ resource "aws_iam_role_policy" "app" {
         Resource = var.bucket_arn
       },
       {
-        Effect   = "Allow"
-        Action   = "ssm:GetParameter"
-        Resource = "arn:aws:ssm:${var.region}:${data.aws_caller_identity.current.account_id}:parameter${var.hmac_param}"
+        Effect = "Allow"
+        Action = "ssm:GetParameter"
+        Resource = [for name in [var.hmac_param, var.master_param] :
+        "arn:aws:ssm:${var.region}:${data.aws_caller_identity.current.account_id}:parameter${name}"]
       },
       {
         Effect   = "Allow"
@@ -69,8 +72,8 @@ resource "aws_iam_role_policy" "app" {
         Resource = "${aws_cloudwatch_log_group.app.arn}:*"
       },
       {
-        # The users page hands out logins. No AdminAddUserToGroup: the app can
-        # never make anyone a treasurer.
+        # The users and admin pages hand out logins. No AdminAddUserToGroup: the
+        # app can never make anyone a superadmin.
         Effect = "Allow"
         Action = [
           "cognito-idp:AdminCreateUser",
@@ -101,7 +104,7 @@ resource "aws_lambda_function" "app" {
   memory_size      = 512
   timeout          = 15
   layers           = [aws_lambda_layer_version.deps.arn]
-  # Caps the bill if the URL is ever hammered; one person never needs more.
+  # Caps the bill if the URL is ever hammered. Raise it as buildings are added.
   reserved_concurrent_executions = 5
 
   environment {
@@ -114,6 +117,7 @@ resource "aws_lambda_function" "app" {
       REGION         = var.region
       SITE_URL       = var.site_url
       HMAC_PARAM     = var.hmac_param
+      MASTER_PARAM   = var.master_param
       SESSION_TTL    = tostring(var.session_ttl)
     }
   }

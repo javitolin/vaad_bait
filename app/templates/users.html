@@ -17,14 +17,15 @@
   </div>
 </section>
 {% endif %}
-{% if removed %}<div class="banner ok">{{ icon("check") }}{{ removed }} הוסר והכניסה שלו חסומה.</div>{% endif %}
+{% if notice %}<div class="banner ok">{{ icon("check") }}{{ notice }}</div>{% endif %}
 
 <form method="post" action="/users" class="card stack" style="max-width: 640px">
   <h2>משתמש חדש</h2>
-  <p class="hint">צפייה בלבד: רואה הכל ולא משנה דבר (למשל ועד או ביקורת). דייר: רואה רק את הדירה שלו, יכול לעדכן שם וטלפון ולראות את ההוצאות והסיכום השנתי של הבניין.</p>
+  <p class="hint">צפייה בלבד: רואה הכל ולא משנה דבר (למשל ועד או ביקורת). דייר: רואה רק את הדירה שלו, יכול לעדכן שם וטלפון ולראות את ההוצאות והסיכום השנתי של הבניין. גזבר: הכל, כולל המשתמשים.</p>
   <div class="segmented" data-toggles>
     <input type="radio" name="role" id="role-resident" value="resident" checked><label for="role-resident">דייר</label>
     <input type="radio" name="role" id="role-viewer" value="viewer"><label for="role-viewer">צפייה בלבד</label>
+    <input type="radio" name="role" id="role-treasurer" value="treasurer"><label for="role-treasurer">גזבר</label>
   </div>
   <div class="fields">
     <label class="field"><span>מייל (שם המשתמש)</span><input name="email" type="email" dir="ltr" required autocomplete="off"></label>
@@ -57,5 +58,4 @@
   </ul>
 </section>
 {% endif %}
-<p class="hint">גזברים (עם הרשאה מלאה) מוגדרים מהטרמינל: <code dir="ltr">make add-user</code>.</p>
 {% endblock %}

@@ -1,7 +1,8 @@
-# Multi-tenant plan (not built)
+# Multi-tenant plan
 
 Goal: let other buildings use the app, each with its own treasurer, guests and
-books, on the same deployment. This is a plan only; nothing here exists yet.
+books, on the same deployment. **Phase 1 is built** (not yet shipped); phases
+2-4 are not started.
 
 ## Model: one SQLite file per building, one shared app
 
@@ -69,10 +70,10 @@ phones, amounts or anything else from a building's data.
 - Access: a separate Cognito group `superadmin`, a `/admin` route open to that
   role only, and no building selected in the session, so it cannot open a
   building's pages either.
-- Source: the control database already holds buildings and memberships. Each
-  save also updates that building's row with `last_write_at`, apartment count
-  and database size, so the dashboard reads one small file instead of opening
-  every building.
+- Source: the control database holds buildings and memberships; sizes, file
+  counts and the last save come from the bucket listing, so no building's data
+  is opened. (Updating a row in the control database on every save, as first
+  planned, would make every building's saves compete for one file.)
 - Requests and errors: one structured log line per request with the building
   ID (no email), counted with CloudWatch Logs Insights.
 - Shows: buildings (active in the last 30 days, total), users by role,
