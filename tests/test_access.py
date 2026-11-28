@@ -210,10 +210,10 @@ class AccessTest(unittest.TestCase):
 
     def test_every_page_renders(self):
         pages = {
-            "treasurer@example.com": ("/grid", "/todo", "/expenses", "/accounts", "/receipts", "/apartments", "/more",
+            "treasurer@example.com": ("/grid", "/todo", "/expenses", "/expenses?view=months", "/accounts", "/receipts", "/apartments", "/more",
                                       "/settings", "/users"),
             "viewer@example.com": ("/grid", "/todo", "/expenses", "/accounts", "/receipts", "/apartments", "/more"),
-            "resident@example.com": ("/me", "/expenses", "/more"),
+            "resident@example.com": ("/me", "/expenses", "/expenses?view=months", "/more"),
             ROOT: ("/admin",),
         }
         for who, paths in pages.items():

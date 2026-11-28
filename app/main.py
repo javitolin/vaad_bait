@@ -1,5 +1,6 @@
 import base64
 import hashlib
+import itertools
 import os
 from contextvars import ContextVar
 from datetime import date, datetime
@@ -505,16 +506,20 @@ MAX_UPLOAD = 5 * 1024 * 1024
 
 
 @app.get("/expenses")
-def expenses_page(request: Request, year: int | None = None):
+def expenses_page(request: Request, year: int | None = None, view: str = "list"):
     refresh()
     year = year or today().year
+    view = "months" if view == "months" else "list"
     with store.read() as conn:
         rows = ledger.expenses(conn, year)
         rules = ledger.recurring_rules(conn)
         settings = db.settings(conn)
     categories = [c.strip() for c in settings["expense_categories"].splitlines() if c.strip()]
-    return render(request, "expenses.html", expenses=rows, year=year, categories=categories, rules=rules,
-                  total=sum(e["amount"] for e in rows), today=today().isoformat(), period=today().strftime("%Y-%m"))
+    # Newest month first, as the rows come; months with no expenses are skipped.
+    months = [(period, list(items)) for period, items in itertools.groupby(rows, key=lambda e: e["date"][:7])]
+    return render(request, "expenses.html", expenses=rows, months=months, view=view, year=year,
+                  categories=categories, rules=rules, total=sum(e["amount"] for e in rows),
+                  today=today().isoformat(), period=today().strftime("%Y-%m"))
 
 
 @app.post("/recurring")
