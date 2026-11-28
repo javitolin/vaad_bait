@@ -27,11 +27,12 @@ from store import Conflict, Store
 HERE = os.path.dirname(os.path.abspath(__file__))
 TZ = ZoneInfo("Asia/Jerusalem")
 
-# Set only by `make dev`, as a superadmin. Refused on Lambda so a stray variable
-# can never switch login off in production.
+# Set only by `make dev`. Refused on Lambda so a stray variable can never switch
+# login off in production.
 DEV_USER = os.environ.get("DEV_USER", "")
 if DEV_USER and os.environ.get("AWS_LAMBDA_FUNCTION_NAME"):
     raise RuntimeError("DEV_USER must not be set on Lambda")
+DEV_KIND = os.environ.get("DEV_KIND", auth.SUPERADMIN)
 
 BUCKET = os.environ.get("BUCKET")
 S3 = boto3.client("s3") if BUCKET else None
@@ -188,7 +189,7 @@ def refresh() -> None:
 async def require_session(request: Request, call_next):
     if request.url.path.startswith(("/auth/", "/static/")):
         return await call_next(request)
-    session = (DEV_USER, auth.SUPERADMIN) if DEV_USER else auth.session_user(request.cookies.get(auth.SESSION_COOKIE))
+    session = (DEV_USER, DEV_KIND) if DEV_USER else auth.session_user(request.cookies.get(auth.SESSION_COOKIE))
     if not session:
         if request.method != "GET":
             # A fetch() cannot follow a redirect to Cognito; app.js sends the page there.

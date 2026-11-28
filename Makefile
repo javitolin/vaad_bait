@@ -22,8 +22,9 @@ layers: ## build the lambda dependency layer (no container runtime needed)
 test: ## run the unit tests
 	$(VENV)/python -m unittest discover -s tests -t .
 
-dev: ## run the app at localhost:8000 against .devdata/, login skipped, as a superadmin
-	DEV_USER=dev@example.com DATA_DIR=.devdata $(VENV)/uvicorn main:app --app-dir app --reload --port 8000
+dev: ## localhost:8000 on .devdata/, login skipped; as someone else: make dev AS=email PORT=8001
+	DEV_USER=$(or $(AS),dev@example.com) DEV_KIND=$(if $(AS),member,superadmin) DATA_DIR=.devdata \
+	  $(VENV)/uvicorn main:app --app-dir app --reload --port $(or $(PORT),8000)
 
 keys: ## write the session HMAC key and the master key to SSM (once)
 	./scripts/bootstrap-keys.sh

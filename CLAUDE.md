@@ -196,6 +196,7 @@ repo.
 
 ```
 make dev        # localhost:8000, .devdata/, no login, dev@example.com as superadmin + treasurer
+make dev AS=x@example.com PORT=8001   # a second server, as that member (their memberships decide)
 make test       # unittest suite
 make layers     # rebuild layers/deps.zip after changing requirements.txt
 make apply      # deploy infra + app code (terraform apply)
