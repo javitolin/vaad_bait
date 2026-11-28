@@ -235,8 +235,7 @@ summary, debt reminders, settings, Excel import.
 Roles (treasurer, viewer, resident), the users page, multi-tenant phase 1
 (buildings, encryption, switcher, admin page) and nightly locked backups: live
 since 2026-11-28.
-The interface in English and Russian (phase 3, pages only): built 2026-11-28, not
-shipped yet. Phases 2 and 4 in `MULTI_TENANT.md` (signup, billing...): not started.
+The interface in English and Russian (phase 3, pages only): live since 2026-11-28. Phases 2 and 4 in `MULTI_TENANT.md` (signup, billing...): not started.
 
 Not done, only if asked: bank CSV import (needs online bank access). Rejected: cheque photos, a monthly report, a "real" database (the user
 chose SQLite in S3 over Aurora DSQL/RDS).

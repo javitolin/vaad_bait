@@ -2,7 +2,7 @@
 
 Goal: let other buildings use the app, each with its own treasurer, guests and
 books, on the same deployment. **Phase 1 is live** (since 2026-11-28); phase 3
-is built for the pages only; phases 2 and 4 are not started.
+is live for the pages only (since 2026-11-28); phases 2 and 4 are not started.
 
 ## Shipping phase 1 (one time, done 2026-11-28)
 
