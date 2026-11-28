@@ -172,8 +172,9 @@ opened; when shipping a migration, run it on every live building under watch
 
 They are separate: live in S3 (encrypted), local in `.devdata/` (`control/` and
 `t/<id>/vaad.sqlite`; local was moved to this layout on 2026-11-28, the old
-`.devdata/vaad.sqlite` and a copy in `backups/` stay as backups). Live is still on
-the single-building layout until the next ship runs `move_to_buildings.py`.
+`.devdata/vaad.sqlite` and a copy in `backups/` stay as backups). Live was moved on
+2026-11-28 (building `b717a1adbfb4`); the old `db/`, `receipts/`... objects stay in
+the bucket as a backup, unencrypted by the app.
 The user edits both. Before copying data in either direction, diff them row by
 row (compare by content, not ids) and merge; never blindly overwrite. Back up
 local to `backups/` (gitignored) first. One-off data scripts run with
@@ -219,8 +220,9 @@ send receipts), receipts (plus a cut-out print sheet, 6 per A4), statements, exp
 expenses, other income/offsets, transfers, bank reconciliation, yearly
 summary, debt reminders, settings, Excel import.
 
-Roles (treasurer, viewer, resident), the users page, and multi-tenant phase 1
-(buildings, encryption, switcher, admin page): done locally, not yet shipped.
+Roles (treasurer, viewer, resident), the users page, multi-tenant phase 1
+(buildings, encryption, switcher, admin page) and nightly locked backups: live
+since 2026-11-28.
 Phases 2-4 in `MULTI_TENANT.md` (signup, languages, billing...): not started.
 
 Not done, only if asked: bank CSV import (needs online bank access). Rejected: cheque photos, a monthly report, a "real" database (the user

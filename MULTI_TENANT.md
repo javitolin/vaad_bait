@@ -1,13 +1,13 @@
 # Multi-tenant plan
 
 Goal: let other buildings use the app, each with its own treasurer, guests and
-books, on the same deployment. **Phase 1 is built** (not yet shipped); phases
+books, on the same deployment. **Phase 1 is live** (since 2026-11-28); phases
 2-4 are not started.
 
-## Shipping phase 1 (one time)
+## Shipping phase 1 (one time, done 2026-11-28)
 
-Live is still on the single-building layout. In this order, so there is no
-moment when nobody can sign in:
+Kept as the record of how live was moved. In this order, so there was no
+moment when nobody could sign in:
 
 1. `make test`, `git push`.
 2. `make keys`: creates the master key in SSM.
