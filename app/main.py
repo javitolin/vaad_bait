@@ -691,6 +691,8 @@ def summary_pdf(request: Request, year: int):
 
 @app.get("/me")
 def my_apartment(request: Request, year: int | None = None, saved: bool = False):
+    if request.state.apt is None:  # a treasurer has no apartment of their own here
+        return RedirectResponse("/", 302)
     refresh()
     apt_id, current = request.state.apt, today().strftime("%Y-%m")
     year = year or today().year
@@ -706,6 +708,8 @@ def my_apartment(request: Request, year: int | None = None, saved: bool = False)
 
 @app.post("/me")
 def save_my_apartment(request: Request, occupant: Annotated[str, Form()] = "", phone: Annotated[str, Form()] = ""):
+    if request.state.apt is None:
+        raise Forbidden()
     with store.write() as conn:
         ledger.update_contact(conn, request.state.apt, occupant=occupant, phone=phone)
     return see("/me?saved=1")
@@ -757,7 +761,7 @@ def add_user(request: Request, email: Annotated[str, Form()], role: Annotated[st
     with control_store().write() as conn:
         email = control.add_member(conn, request.state.tid, email, role, apt, now())
         # Inside the write: if Cognito refuses, the membership is rolled back with it.
-        password = auth.create_login(email)
+        password = auth.create_login(email, recover=not control.elsewhere(conn, request.state.tid, email))
     if password is None:
         return users_page(request, notice=ALREADY.format(email))
     return users_page(request, issued=invite(request, email, password, phone))
@@ -841,7 +845,7 @@ def create_building(request: Request, name: Annotated[str, Form()], apartments: 
         with building_store(tid, wrapped).write() as building:
             ledger.set_apartment_count(building, apartments)
             db.save_settings(building, {"building_name": name.strip()})
-        password = auth.create_login(email)
+        password = auth.create_login(email, recover=not control.elsewhere(conn, tid, email))
     if password is None:
         return admin_page(request, notice=ALREADY.format(email))
     return admin_page(request, issued=invite(request, email, password, ""))

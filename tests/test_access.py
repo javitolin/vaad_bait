@@ -145,6 +145,9 @@ class AccessTest(unittest.TestCase):
         self.assertEqual(self.status("POST", "/me", who, {"occupant": "Dana Test", "phone": "050-1234567"}), 303)
         self.assertEqual(self.status("POST", "/me", who, {"occupant": "x", "phone": "call me"}), 400)
         self.assertEqual(self.status("POST", "/apartments", who, {"phone_5": "050-0000000"}), 403)
+        # A treasurer passes the route gate but has no apartment of their own.
+        self.assertEqual(self.status("GET", "/me", "treasurer@example.com"), 302)
+        self.assertEqual(self.status("POST", "/me", "treasurer@example.com", {"phone": "050-1111111"}), 403)
         with self.main._buildings[self.a].read() as conn:
             row = conn.execute("SELECT occupant, phone, monthly_fee FROM apartments WHERE id = 3").fetchone()
         self.assertEqual(tuple(row), ("Dana Test", "050-1234567", db.DEFAULT_FEE))
@@ -180,8 +183,10 @@ class AccessTest(unittest.TestCase):
 
     def test_a_treasurer_cannot_take_over_a_login_from_another_building(self):
         t = "treasurer@example.com"
-        with mock.patch.object(auth, "reset_login") as reset, mock.patch.object(auth, "disable_login") as disable:
+        with mock.patch.object(auth, "reset_login") as reset, mock.patch.object(auth, "disable_login") as disable, \
+                mock.patch.object(auth, "create_login", return_value=None) as create:
             self.assertEqual(self.status("POST", "/users", t, {"email": "other@example.com", "role": VIEWER}), 200)
+            create.assert_called_once_with("other@example.com", recover=False)
             self.assertEqual(self.status("POST", "/users/reset", t, {"email": "other@example.com"}), 400)
             self.assertEqual(self.status("POST", "/users/remove", t, {"email": "other@example.com"}), 200)
         reset.assert_not_called()

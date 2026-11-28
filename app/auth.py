@@ -14,6 +14,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import datetime, timedelta, timezone
 
 import boto3
 import jwt
@@ -193,15 +194,38 @@ def _one_time_password() -> str:
     return f"Vaad{secrets.randbelow(10)}-" + "".join(secrets.choice(alphabet) for _ in range(12))
 
 
-def _refuse_superadmin(idp, email: str) -> None:
+# How long a login made by an earlier attempt at the same add still counts as new:
+# a retry whose first reply was lost, or the form sent again after a timeout.
+FRESH_LOGIN = timedelta(minutes=10)
+
+
+def _is_superadmin(idp, email: str) -> bool:
     groups = idp.admin_list_groups_for_user(UserPoolId=USER_POOL_ID, Username=email)["Groups"]
-    if any(g["GroupName"] == SUPERADMIN for g in groups):
+    return any(g["GroupName"] == SUPERADMIN for g in groups)
+
+
+def _refuse_superadmin(idp, email: str) -> None:
+    if _is_superadmin(idp, email):
         raise Invalid(f"את הכניסה של {email} מנהלים מהטרמינל.")
 
 
-def create_login(email: str) -> str | None:
+def _just_made(idp, email: str) -> bool:
+    """Created moments ago and never signed into: its first one-time password was
+    never shown, so nobody holds it."""
+    user = idp.admin_get_user(UserPoolId=USER_POOL_ID, Username=email)
+    return (user["UserStatus"] == "FORCE_CHANGE_PASSWORD" and user["Enabled"]
+            and datetime.now(timezone.utc) - user["UserCreateDate"] < FRESH_LOGIN
+            and not _is_superadmin(idp, email))
+
+
+def create_login(email: str, recover: bool) -> str | None:
     """A new login with a one-time password to hand over, or None if the email
-    already has one: an existing login is never changed by being added somewhere."""
+    already has one: an existing login is never changed by being added somewhere.
+
+    The exception is a login an earlier attempt just made (see _just_made), which
+    gets a fresh one-time password instead of being stranded. Callers pass
+    recover=False when the email belongs to another building, whose new login is
+    not this building's to take."""
     password = _one_time_password()
     if not USER_POOL_ID:  # make dev: there is no Cognito
         return password
@@ -212,7 +236,9 @@ def create_login(email: str) -> str | None:
             UserAttributes=[{"Name": "email", "Value": email}, {"Name": "email_verified", "Value": "true"}],
         )
     except idp.exceptions.UsernameExistsException:
-        return None
+        if not (recover and _just_made(idp, email)):
+            return None
+        idp.admin_set_user_password(UserPoolId=USER_POOL_ID, Username=email, Password=password, Permanent=False)
     return password
 
 

@@ -77,6 +77,7 @@ resource "aws_iam_role_policy" "app" {
         Effect = "Allow"
         Action = [
           "cognito-idp:AdminCreateUser",
+          "cognito-idp:AdminGetUser",
           "cognito-idp:AdminSetUserPassword",
           "cognito-idp:AdminEnableUser",
           "cognito-idp:AdminDisableUser",

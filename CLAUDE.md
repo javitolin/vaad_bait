@@ -107,7 +107,9 @@ S3 bucket (private, versioned, SSE-S3, Block Public Access on; name in terraform
 - **Users page** (`/users`, treasurer): adds treasurers, viewers and residents
   to the building. A new email gets a Cognito login and a one-time password
   shown once, sent by WhatsApp or email; an email that already has a login is
-  never changed by being added. "New password" refuses a login that belongs to
+  never changed by being added, except one made in the last 10 minutes and
+  never signed into, by no other building, not a superadmin (an add that was
+  retried or sent again), which gets a fresh one-time password. "New password" refuses a login that belongs to
   another building too (else one building's treasurer could take over its
   access elsewhere), and removing someone disables the login only if no other
   building has them. The Lambda may create/enable/disable/reset logins but not
