@@ -32,11 +32,12 @@ Rejected:
 | Store | one global `store` | `store_for(tid)`: a small dict of `Store`s, each with its own /tmp file and ETag. |
 | Who belongs where | nothing | `control/control.sqlite`, same `Store` pattern, rarely written: `tenants(id, slug, name, status, created_at)`, `members(email, tid, role)`, `invites`. |
 | Session | `email\|role\|expires` | `email\|tid\|expires`; role read from `members` on every request, so revoking or demoting is immediate (today it waits for the session to expire). |
-| Roles | Cognito group `treasurer` | `members.role`; the Cognito group goes away. |
+| Roles | treasurer = Cognito group; viewer and resident (with apartment) = `users` table in the building's database, checked per request | `members(email, tid, role, apt_id)` in the control database, treasurer included; the Cognito group goes away. |
 | Apartments | `APARTMENTS = 12` in `db.py` | set when the building is created. |
-| Users | `make add-user` | treasurer invites from Settings; the Lambda gets `cognito-idp:AdminCreateUser`. Email through SES: Cognito's built-in sender is capped at 50 emails a day. |
+| Users | the treasurer's users page creates the Cognito login and shows a one-time password to send by WhatsApp or email | same page, writing `members` rows; a new building's first treasurer comes from signup. No SES needed while invites go out from the treasurer's own phone. |
 | Domain | one host | stay on one host and pick the building from the session. A subdomain per building needs a wildcard cert and wildcard DNS, and Cognito callback URLs cannot be wildcards. |
 | Migrations | run when a database is opened | same, plus `scripts/migrate_all.py` to run them across every building under watch. |
+| Languages | Hebrew only, strings inline in templates, Python and PDFs | Hebrew, English, Russian. Strings move to one catalogue per language (stdlib `gettext`). `dir` follows the language (RTL for Hebrew, LTR otherwise); the CSS already uses logical properties (`margin-inline-start`) in most places. The UI language is per user; receipts, statements and WhatsApp texts follow a per-building setting, since residents receive them. Rubik covers Latin and Cyrillic, so the PDFs keep one font. |
 
 ## Isolation rules (required)
 
@@ -47,21 +48,52 @@ Rejected:
 - Tests: a member of building A asking for one of A's receipt numbers, expense
   files or statements while inside building B gets 404; a user with no
   membership gets nothing.
+- **Per-building encryption.** Each building gets a random 256-bit data key,
+  stored in `tenants` wrapped (encrypted) by one master key kept in SSM. The
+  database file and every PDF are encrypted with AES-GCM (`cryptography`,
+  already a dependency) before upload. The key is picked from the session's
+  building, so a bug that loads another building's file fails to decrypt
+  instead of leaking it. Deleting a building deletes its key, which makes every
+  old S3 version unreadable too (versioning otherwise keeps them).
+  The building ID alone must not be the key or its seed: it is not secret (it
+  is in sessions, logs and S3 paths), so anyone who knows it could derive the key.
 - Optional extra layer: per-building AWS credentials from STS with a session
   policy limited to `t/<tid>/*`, cached per building.
+
+## Super-admin dashboard
+
+For the service owner, not for treasurers: how many buildings, users and
+requests, and which buildings are active. It shows counts only, never names,
+phones, amounts or anything else from a building's data.
+
+- Access: a separate Cognito group `superadmin`, a `/admin` route open to that
+  role only, and no building selected in the session, so it cannot open a
+  building's pages either.
+- Source: the control database already holds buildings and memberships. Each
+  save also updates that building's row with `last_write_at`, apartment count
+  and database size, so the dashboard reads one small file instead of opening
+  every building.
+- Requests and errors: one structured log line per request with the building
+  ID (no email), counted with CloudWatch Logs Insights.
+- Shows: buildings (active in the last 30 days, total), users by role,
+  requests and errors per day, storage, Cognito monthly active users against
+  the free tier.
 
 ## Phases
 
 1. **Building-aware core, invite-only.** `store_for(tid)`, control database,
-   memberships, a building switcher for anyone in more than one. Move this
-   building to `t/<tid>/` with a server-side copy, keeping the old keys as a
-   backup. New buildings are created by a script.
+   memberships, a building switcher for anyone in more than one, per-building
+   encryption (from the start: adding it later means re-encrypting every
+   file). Move this building to `t/<tid>/` with a server-side copy, keeping
+   the old keys as a backup. New buildings are created by a script. A first
+   super-admin page: the building list with counts.
 2. **Self-serve.** Signup, a setup wizard (name, address, number of apartments,
-   fee, start month), treasurers invite their own guests, SES.
-3. **Running it as a service.** Terms and a privacy policy (the service would
+   fee, start month), treasurers invite their own guests.
+3. **Languages.** Move the strings to catalogues, then English and Russian.
+4. **Running it as a service.** Terms and a privacy policy (the service would
    hold residents' names, phones and debts for other buildings, so Israeli
-   privacy law applies), export and delete for a building, an admin page,
-   per-building error alerts, billing (by hand at first).
+   privacy law applies), export and delete for a building, the full
+   super-admin dashboard, per-building error alerts, billing (by hand at first).
 
 ## Risks
 
@@ -69,6 +101,44 @@ Rejected:
   isolation rules and their tests are the main defence.
 - Migrations across many databases: a failed one leaves buildings on different
   versions until the runner is fixed and rerun.
-- Support: treasurers who are not technical, in Hebrew.
-- Cost stays near zero per building (S3 requests, Lambda time, Cognito monthly
-  active users); check current Cognito pricing before opening signup.
+- Support: treasurers who are not technical, in Hebrew, English and Russian.
+- Cost stays near zero per building; see the pricing demo below.
+
+## Pricing (demo)
+
+Illustrative numbers, us-east-1, prices as of late 2026. Check them again
+before charging anyone.
+
+**What a building costs to run.** A 12-apartment building with a treasurer,
+two viewers and ten residents: about 8 monthly active users and 500 requests
+a month (mostly the treasurer).
+
+| Item | Usage per month | Cost |
+|---|---|---|
+| Lambda (arm64, 512 MB, ~0.4 s) | 500 requests, ~100 GB-s | ~$0.0014 |
+| S3 requests | ~1,000 GET, ~150 PUT | ~$0.0012 |
+| S3 storage | ~40 MB (database versions, PDFs) | ~$0.001 |
+| CloudFront | a few MB | free (always-free tier) |
+| CloudWatch Logs | ~0.5 MB | ~$0.0003 |
+| Cognito Essentials | 8 monthly active users | free up to 10,000 per account, then $0.015 each |
+| **Total** | | **~$0.005; ~$0.13 once past Cognito's free tier** |
+
+Cognito is the only cost that matters, and it only starts after roughly 1,250
+such buildings. The Lambda always-free tier (1M requests, 400,000 GB-s) covers
+about 4,000 of them. Fixed costs: the domain, and one KMS key ($1/month) if
+the master key moves from SSM to KMS.
+
+**What to charge (example).** Per apartment, so small and large buildings pay
+in proportion, plus VAT (18%):
+
+| Building | Apartments | Active users | AWS cost/month | Price at ₪2/apartment/month |
+|---|---|---|---|---|
+| Small | 8 | 5 | ~$0.004 (~$0.08 past free tier) | ₪16 |
+| Typical | 12 | 8 | ~$0.005 (~$0.13) | ₪24 |
+| Tower | 60 | 35 | ~$0.02 (~$0.55) | ₪120 |
+
+At 100 typical buildings that is ₪2,400/month in revenue against a few dollars
+of AWS. The real costs are elsewhere: the payment processor's monthly and
+per-charge fees (so bill yearly), an accountant, registering a business to
+issue invoices, and support time. A free tier, say one building up to 8
+apartments with no resident logins, keeps word-of-mouth signups easy.
