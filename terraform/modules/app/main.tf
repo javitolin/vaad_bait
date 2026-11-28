@@ -119,6 +119,10 @@ resource "aws_lambda_function" "app" {
       HMAC_PARAM     = var.hmac_param
       MASTER_PARAM   = var.master_param
       SESSION_TTL    = tostring(var.session_ttl)
+      # Every boto3 client (S3, SSM, Cognito) retries throttling and transient
+      # errors with backoff, beyond the legacy default's 5xx and connection errors.
+      AWS_RETRY_MODE   = "standard"
+      AWS_MAX_ATTEMPTS = "5"
     }
   }
 
