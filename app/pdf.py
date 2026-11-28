@@ -254,11 +254,12 @@ def summary_pdf(sm: dict, settings: dict, generated: str, location: str) -> byte
         pdf.cell(pdf.epw, 8, f"{label}: {value}", align="R", new_x="LMARGIN", new_y="NEXT")
     pdf.ln(4)
 
-    _section(pdf, "הכנסות לפי דירה")
-    rows = [["דירה", "שם", "חודשים ששולמו", "חויב", "שולם"]]
-    rows += [[str(r["apt"]), r["name"] or "", str(r["months"]), money(r["due"]), money(r["paid"])] for r in sm["apartments"]]
-    rows.append(["סה״כ", "", "", money(sum(r["due"] for r in sm["apartments"])), money(sm["income"])])
-    _table(pdf, rows, (10, 40, 22, 20, 20), numeric={3, 4}, bold_last=True)
+    if sm["apartments"]:
+        _section(pdf, "הכנסות לפי דירה")
+        rows = [["דירה", "שם", "חודשים ששולמו", "חויב", "שולם"]]
+        rows += [[str(r["apt"]), r["name"] or "", str(r["months"]), money(r["due"]), money(r["paid"])] for r in sm["apartments"]]
+        rows.append(["סה״כ", "", "", money(sum(r["due"] for r in sm["apartments"])), money(sm["income"])])
+        _table(pdf, rows, (10, 40, 22, 20, 20), numeric={3, 4}, bold_last=True)
 
     if sm["other"]:
         _section(pdf, "הכנסות אחרות")

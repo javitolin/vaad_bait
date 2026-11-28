@@ -67,6 +67,19 @@ resource "aws_iam_role_policy" "app" {
         Effect   = "Allow"
         Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
         Resource = "${aws_cloudwatch_log_group.app.arn}:*"
+      },
+      {
+        # The users page hands out logins. No AdminAddUserToGroup: the app can
+        # never make anyone a treasurer.
+        Effect = "Allow"
+        Action = [
+          "cognito-idp:AdminCreateUser",
+          "cognito-idp:AdminSetUserPassword",
+          "cognito-idp:AdminEnableUser",
+          "cognito-idp:AdminDisableUser",
+          "cognito-idp:AdminListGroupsForUser",
+        ]
+        Resource = "arn:aws:cognito-idp:${var.region}:${data.aws_caller_identity.current.account_id}:userpool/${var.user_pool_id}"
       }
     ]
   })

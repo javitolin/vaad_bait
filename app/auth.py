@@ -9,6 +9,7 @@ import hmac
 import json
 import os
 import secrets
+import string
 import time
 import urllib.error
 import urllib.parse
@@ -17,6 +18,8 @@ import urllib.request
 import boto3
 import jwt
 from starlette.responses import HTMLResponse, RedirectResponse
+
+from ledger import Invalid
 
 COGNITO_DOMAIN = os.environ.get("COGNITO_DOMAIN", "")
 CLIENT_ID = os.environ.get("CLIENT_ID", "")
@@ -30,12 +33,12 @@ ISSUER = f"https://cognito-idp.{REGION}.amazonaws.com/{USER_POOL_ID}"
 REDIRECT_URI = f"{SITE_URL}/auth/callback"
 SESSION_COOKIE = "vaad_user"
 
-# Members of this Cognito group may change data; everyone else signs in read-only.
+# Members of this Cognito group are the admins. Every other login is a "member",
+# whose role and apartment come from the users table on each request.
 TREASURER = "treasurer"
+MEMBER = "member"
 VIEWER = "viewer"
-# Disabling a guest in Cognito does not end a session already issued, so a
-# guest's session is short to bound how long it outlives the revocation.
-VIEWER_TTL = 86400
+RESIDENT = "resident"
 
 _jwks_client = None
 _hmac_key = None
@@ -64,7 +67,7 @@ def session_user(cookie: str | None, key: bytes | None = None) -> tuple[str, str
     rest, _, expires = payload.rpartition("|")
     email, _, role = rest.rpartition("|")
     expected = hmac.new(key or _secret(), payload.encode(), hashlib.sha256).hexdigest()
-    if not email or role not in (TREASURER, VIEWER) or not hmac.compare_digest(digest, expected):
+    if not email or role not in (TREASURER, MEMBER) or not hmac.compare_digest(digest, expected):
         return None
     if not expires.isdigit() or int(expires) < time.time():
         return None
@@ -155,15 +158,14 @@ def callback(query: dict, cookies: dict):
     except jwt.PyJWTError as exc:
         return _error(401, f"Token rejected: {exc}")
 
-    role = TREASURER if TREASURER in claims.get("cognito:groups", []) else VIEWER
-    ttl = SESSION_TTL if role == TREASURER else VIEWER_TTL
-    expires = int(time.time()) + ttl
+    role = TREASURER if TREASURER in claims.get("cognito:groups", []) else MEMBER
+    expires = int(time.time()) + SESSION_TTL
     email = claims.get("email") or claims.get("cognito:username") or "unknown"
     next_path = urllib.parse.unquote(cookies.get("next", "/"))
     if not next_path.startswith("/") or next_path.startswith("//"):
         next_path = "/"
     response = RedirectResponse(next_path, 302, headers={"cache-control": "no-store"})
-    _set(response, SESSION_COOKIE, sign_session(email, role, expires), ttl)
+    _set(response, SESSION_COOKIE, sign_session(email, role, expires), SESSION_TTL)
     for stale in ("pkce", "state", "next"):
         _set(response, stale, "", 0)
     return response
@@ -175,3 +177,53 @@ def logout() -> RedirectResponse:
                                 headers={"cache-control": "no-store"})
     _set(response, SESSION_COOKIE, "", 0)
     return response
+
+
+# --- logins the treasurer hands out ---------------------------------------------
+# The Lambda may create, enable, disable and reset logins, but not add anyone to
+# the treasurer group, and it refuses to touch a treasurer's login: a bug here
+# can never mint or take over an admin.
+
+def _idp():
+    return boto3.client("cognito-idp", region_name=REGION)
+
+
+def _one_time_password() -> str:
+    # The pool wants upper, lower and a digit; the prefix guarantees all three.
+    alphabet = string.ascii_letters + string.digits
+    return f"Vaad{secrets.randbelow(10)}-" + "".join(secrets.choice(alphabet) for _ in range(12))
+
+
+def _refuse_treasurer(idp, email: str) -> None:
+    groups = idp.admin_list_groups_for_user(UserPoolId=USER_POOL_ID, Username=email)["Groups"]
+    if any(g["GroupName"] == TREASURER for g in groups):
+        raise Invalid(f"{email} הוא גזבר; את הכניסה שלו מנהלים מהטרמינל.")
+
+
+def issue_password(email: str) -> str:
+    """Creates the login, or re-enables an existing one, with a one-time password to hand over."""
+    password = _one_time_password()
+    if not USER_POOL_ID:  # make dev: there is no Cognito
+        return password
+    idp = _idp()
+    try:
+        idp.admin_create_user(
+            UserPoolId=USER_POOL_ID, Username=email, TemporaryPassword=password, MessageAction="SUPPRESS",
+            UserAttributes=[{"Name": "email", "Value": email}, {"Name": "email_verified", "Value": "true"}],
+        )
+    except idp.exceptions.UsernameExistsException:
+        _refuse_treasurer(idp, email)
+        idp.admin_enable_user(UserPoolId=USER_POOL_ID, Username=email)
+        idp.admin_set_user_password(UserPoolId=USER_POOL_ID, Username=email, Password=password, Permanent=False)
+    return password
+
+
+def disable_login(email: str) -> None:
+    if not USER_POOL_ID:
+        return
+    idp = _idp()
+    try:
+        _refuse_treasurer(idp, email)
+        idp.admin_disable_user(UserPoolId=USER_POOL_ID, Username=email)
+    except idp.exceptions.UserNotFoundException:
+        pass

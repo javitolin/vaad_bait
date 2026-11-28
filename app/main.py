@@ -2,11 +2,11 @@ import hashlib
 import os
 from datetime import date, datetime
 from typing import Annotated
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 from zoneinfo import ZoneInfo
 
 import boto3
-from fastapi import FastAPI, Form, Query, Request
+from fastapi import Depends, FastAPI, Form, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -28,12 +28,47 @@ TZ = ZoneInfo("Asia/Jerusalem")
 DEV_USER = os.environ.get("DEV_USER", "")
 if DEV_USER and os.environ.get("AWS_LAMBDA_FUNCTION_NAME"):
     raise RuntimeError("DEV_USER must not be set on Lambda")
+# treasurer, or member: then dev@example.com's row on the users page decides.
 DEV_ROLE = os.environ.get("DEV_ROLE", auth.TREASURER)
 
 BUCKET = os.environ.get("BUCKET")
 store = Store(os.environ.get("DATA_DIR", "/tmp/vaad"), boto3.client("s3") if BUCKET else None, BUCKET)
 
-app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+VIEWER, RESIDENT = auth.VIEWER, auth.RESIDENT
+MEMBERS = {VIEWER, RESIDENT}
+# Who besides the treasurer may open each route, by its function name. A route
+# missing here is the treasurer's alone, so a new route starts closed. Routes a
+# resident may open check the apartment with own().
+ACCESS = {
+    "home": MEMBERS, "more": MEMBERS,
+    "grid": {VIEWER}, "todo": {VIEWER}, "receipts": {VIEWER}, "print_receipts": {VIEWER}, "receipt": {VIEWER},
+    "apartments": {VIEWER}, "accounts": {VIEWER},
+    "receipt_pdf": MEMBERS, "apartment_statement": MEMBERS,
+    "expenses_page": MEMBERS, "expense_file": MEMBERS, "summary_pdf": MEMBERS,
+    "my_apartment": {RESIDENT}, "save_my_apartment": {RESIDENT},
+}
+PUBLIC = {"login", "callback", "logout"}
+
+
+class Forbidden(Exception):
+    pass
+
+
+def authorize(request: Request) -> None:
+    name = request.scope["route"].name
+    role = getattr(request.state, "role", None)
+    if name in PUBLIC or role == auth.TREASURER or role in ACCESS.get(name, ()):
+        return
+    raise Forbidden()
+
+
+def own(request: Request, apt_id: int, missing: str) -> None:
+    """A resident reaches only their own apartment; anyone else's answers like one that does not exist."""
+    if request.state.apt is not None and apt_id != request.state.apt:
+        raise Invalid(missing)
+
+
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, dependencies=[Depends(authorize)])
 app.mount("/static", StaticFiles(directory=os.path.join(HERE, "static")), name="static")
 templates = Jinja2Templates(directory=os.path.join(HERE, "templates"))
 templates.env.filters.update(money=ledger.money, period_he=ledger.period_he, periods_he=ledger.periods_he,
@@ -62,7 +97,8 @@ def parse_date(text: str, label: str) -> date:
 
 
 def render(request: Request, name: str, status: int = 200, **context) -> Response:
-    context["editor"] = getattr(request.state, "editor", False)
+    context["role"] = getattr(request.state, "role", None)
+    context["editor"] = context["role"] == auth.TREASURER
     return templates.TemplateResponse(request, name, context, status_code=status)
 
 
@@ -106,11 +142,17 @@ async def require_session(request: Request, call_next):
             return Response(status_code=401)
         target = request.url.path + (f"?{request.url.query}" if request.url.query else "")
         return RedirectResponse("/auth/login?next=" + quote(target), status_code=302)
-    request.state.user, role = session
-    request.state.editor = role == auth.TREASURER
-    # The one gate for read-only users: every change is a POST, so none gets past here.
-    if not request.state.editor and request.method not in ("GET", "HEAD"):
-        return render(request, "error.html", 403, message="צפייה בלבד: אין הרשאה לשנות נתונים.")
+    request.state.user, kind = session
+    request.state.role, request.state.apt = auth.TREASURER, None
+    if kind != auth.TREASURER:
+        # Looked up on every request, so removing someone on the users page takes effect at once.
+        with store.read() as conn:
+            member = conn.execute("SELECT role, apt_id FROM users WHERE email = ?", (request.state.user,)).fetchone()
+        if member is None:
+            request.state.role = None
+            return render(request, "error.html", 403, heading="אין גישה",
+                          message=f"למשתמש {request.state.user} אין גישה למערכת. אפשר לפנות לגזבר.")
+        request.state.role, request.state.apt = member["role"], member["apt_id"]
     return await call_next(request)
 
 
@@ -140,6 +182,11 @@ def malformed(request: Request, exc: RequestValidationError):
     return render(request, "error.html", 400, message=f"שדות חסרים או לא תקינים: {fields}")
 
 
+@app.exception_handler(Forbidden)
+def forbidden(request: Request, _exc: Forbidden):
+    return render(request, "error.html", 403, heading="אין הרשאה", message="אין לך הרשאה לדף או לפעולה הזאת.")
+
+
 @app.exception_handler(Conflict)
 def conflict(request: Request, _exc: Conflict):
     return render(request, "error.html", 409, message="שמירה אחרת התבצעה באותו רגע. רענן את הדף ונסה שוב.")
@@ -148,8 +195,8 @@ def conflict(request: Request, _exc: Conflict):
 # --- pages --------------------------------------------------------------------
 
 @app.get("/")
-def home():
-    return RedirectResponse("/grid", 302)
+def home(request: Request):
+    return RedirectResponse("/me" if request.state.role == RESIDENT else "/grid", 302)
 
 
 @app.get("/grid")
@@ -323,10 +370,11 @@ def receipt(request: Request, no: int, new: bool = False):
 
 
 @app.get("/receipts/{no}/pdf")
-def receipt_pdf(no: int):
+def receipt_pdf(request: Request, no: int):
     with store.read() as conn:
         r = ledger.receipt(conn, no)
         settings = db.settings(conn)
+    own(request, r["apt_id"], f"אין קבלה {no}")
     body = stored_receipt(r, settings)
     return Response(body, media_type="application/pdf",
                     headers={"content-disposition": f'inline; filename="receipt-{no}.pdf"'})
@@ -367,7 +415,8 @@ async def save_apartments(request: Request):
 
 
 @app.get("/apartments/{apt_id}/statement")
-def apartment_statement(apt_id: int, year: int | None = None):
+def apartment_statement(request: Request, apt_id: int, year: int | None = None):
+    own(request, apt_id, f"אין דירה {apt_id}")
     with store.read() as conn:
         st = ledger.statement(conn, apt_id, year or today().year)
         settings = db.settings(conn)
@@ -546,17 +595,106 @@ def delete_transfer(transfer_id: int):
 
 
 @app.get("/summary/{year}/pdf")
-def summary_pdf(year: int):
+def summary_pdf(request: Request, year: int):
     refresh()
     with store.read() as conn:
         sm = ledger.year_summary(conn, year)
         settings = db.settings(conn)
+    if request.state.role == RESIDENT:
+        # Building totals only: no other apartment's name or payments, and not the stored copy.
+        sm["apartments"] = []
+        body = pdf.summary_pdf(sm, settings, today().strftime("%d/%m/%Y"), "")
+        return Response(body, media_type="application/pdf",
+                        headers={"content-disposition": f'inline; filename="summary-{year}.pdf"'})
     key = f"summaries/{year}.pdf"
     # Regenerated each time; bucket versioning keeps every copy that was sent out.
     body = pdf.summary_pdf(sm, settings, today().strftime("%d/%m/%Y"), store.location(key))
     store.put_file(key, body, "application/pdf")
     return Response(body, media_type="application/pdf",
                     headers={"content-disposition": f'inline; filename="summary-{year}.pdf"'})
+
+
+# --- residents ------------------------------------------------------------------
+
+@app.get("/me")
+def my_apartment(request: Request, year: int | None = None, saved: bool = False):
+    refresh()
+    apt_id, current = request.state.apt, today().strftime("%Y-%m")
+    year = year or today().year
+    with store.read() as conn:
+        apartment = conn.execute("SELECT * FROM apartments WHERE id = ?", (apt_id,)).fetchone()
+        cells = ledger.grid(conn, year, current)
+        balance = ledger.balances(conn)[apt_id]
+        receipts = ledger.apartment_receipts(conn, apt_id)
+    months = [(f"{year}-{m:02d}", cells.get((apt_id, f"{year}-{m:02d}"))) for m in range(1, 13)]
+    return render(request, "me.html", a=apartment, balance=balance, months=months, receipts=receipts,
+                  year=year, saved=saved)
+
+
+@app.post("/me")
+def save_my_apartment(request: Request, occupant: Annotated[str, Form()] = "", phone: Annotated[str, Form()] = ""):
+    with store.write() as conn:
+        ledger.update_contact(conn, request.state.apt, occupant=occupant, phone=phone)
+    return see("/me?saved=1")
+
+
+# --- users (treasurer only) -----------------------------------------------------
+
+def invite(request: Request, email: str, password: str, phone: str) -> dict:
+    """The one-time password, ready to send. It is shown once and never stored."""
+    site = auth.SITE_URL or str(request.base_url).rstrip("/")
+    text = (f"שלום! נפתח לך חשבון במערכת ועד הבית.\nכניסה: {site}\nמשתמש: {email}\n"
+            f"סיסמה חד-פעמית: {password}\nבכניסה הראשונה המערכת תבקש לבחור סיסמה חדשה.")
+    return {"email": email, "password": password, "text": text, "phone": ledger.wa_phone(phone),
+            "mailto": f"mailto:{email}?" + urlencode({"subject": "כניסה למערכת ועד הבית", "body": text},
+                                                     quote_via=quote)}
+
+
+def apartment_phone(conn, apt_id: int | None) -> str:
+    row = conn.execute("SELECT phone FROM apartments WHERE id = ?", (apt_id,)).fetchone() if apt_id else None
+    return row[0] if row else ""
+
+
+def users_page(request: Request, issued: dict | None = None, removed: str = "") -> Response:
+    with store.read() as conn:
+        rows = ledger.users(conn)
+        apartments = conn.execute("SELECT * FROM apartments ORDER BY id").fetchall()
+    return render(request, "users.html", users=rows, apartments=apartments, issued=issued, removed=removed,
+                  ROLES_HE=ledger.ROLES_HE)
+
+
+@app.get("/users")
+def users(request: Request):
+    return users_page(request)
+
+
+@app.post("/users")
+def add_user(request: Request, email: Annotated[str, Form()], role: Annotated[str, Form()],
+             apt_id: Annotated[str, Form()] = ""):
+    with store.write() as conn:
+        u = ledger.user(conn, ledger.add_user(conn, email, role, int(apt_id) if apt_id.isdigit() else None, now()))
+        phone = apartment_phone(conn, u["apt_id"])
+        # Inside the write: if Cognito refuses, the row is rolled back with it.
+        password = auth.issue_password(u["email"])
+    return users_page(request, issued=invite(request, u["email"], password, phone))
+
+
+@app.post("/users/reset")
+def reset_user(request: Request, email: Annotated[str, Form()]):
+    with store.read() as conn:
+        u = ledger.user(conn, email)
+        phone = apartment_phone(conn, u["apt_id"])
+    password = auth.issue_password(u["email"])
+    return users_page(request, issued=invite(request, u["email"], password, phone))
+
+
+@app.post("/users/remove")
+def remove_user(request: Request, email: Annotated[str, Form()]):
+    with store.write() as conn:
+        u = ledger.user(conn, email)
+        conn.execute("DELETE FROM users WHERE email = ?", (u["email"],))
+        auth.disable_login(u["email"])
+    return users_page(request, removed=u["email"])
 
 
 @app.get("/more")

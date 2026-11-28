@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% from "_ui.html" import icon, apt_name, status_chip %}
+{% block title %}הדירה שלי{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><p class="eyebrow">דירה {{ a.id }}</p><h1>{{ apt_name(a) }}</h1></div>
+</div>
+{% if saved %}<div class="banner ok">{{ icon("check") }}הפרטים נשמרו.</div>{% endif %}
+
+<section class="stats" style="grid-template-columns: repeat(2, 1fr)">
+  <div class="stat {{ 'owed' if balance > 0 else 'ok' }}">
+    <span class="stat-label"><span class="dot"></span>יתרה</span>
+    <span class="stat-value num">₪{{ (balance if balance >= 0 else -balance) | money }}</span>
+    <span class="stat-sub">{{ "לתשלום" if balance > 0 else ("זכות" if balance < 0 else "הכל שולם") }}</span>
+  </div>
+  <div class="stat">
+    <span class="stat-label"><span class="dot"></span>דמי ועד</span>
+    <span class="stat-value num">₪{{ a.monthly_fee | money }}</span>
+    <span class="stat-sub">לחודש · {{ METHOD_HE[a.default_method] }}</span>
+  </div>
+</section>
+
+<section class="card flush">
+  <div class="card-head">
+    <h2>תשלומים</h2>
+    <div class="year-switch" aria-label="שנה">
+      <a href="/me?year={{ year - 1 }}" aria-label="{{ year - 1 }}">{{ icon("prev") }}</a>
+      <span>{{ year }}</span>
+      <a href="/me?year={{ year + 1 }}" aria-label="{{ year + 1 }}">{{ icon("next") }}</a>
+    </div>
+  </div>
+  <ul class="list" style="margin-top: 8px">
+    {% for p, c in months %}
+    <li>
+      <div class="list-main"><b>{{ p | period_he }}</b>{% if c and c.covers %}<small>{{ c.covers }}</small>{% endif %}</div>
+      <div class="list-end">
+        {{ status_chip(c) }}
+        {% if c and c.receipt %}<a class="btn small" href="/receipts/{{ c.receipt }}/pdf" target="_blank">{{ icon("receipt", "i-sm") }}קבלה</a>{% endif %}
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  <div class="row" style="padding: 0 20px 18px">
+    <a class="btn small" href="/apartments/{{ a.id }}/statement?year={{ year }}" target="_blank">{{ icon("file", "i-sm") }}PDF של תשלומים {{ year }}</a>
+    <a class="btn small" href="/summary/{{ year }}/pdf" target="_blank">{{ icon("file", "i-sm") }}סיכום שנתי של הבניין</a>
+  </div>
+</section>
+
+{% if receipts %}
+<section class="card flush">
+  <div class="card-head"><h2>קבלות</h2><span class="muted">{{ receipts | length }}</span></div>
+  <ul class="list" style="margin-top: 8px">
+    {% for r in receipts %}
+    <li class="{{ 'void' if r.voided_at }}">
+      <div class="list-main">
+        <b>קבלה {{ r.no }}</b>
+        <small>{{ r.period | periods_he(r.months) }} · {{ r.issued_at | date_he }}</small>
+      </div>
+      <div class="list-end">
+        {% if r.voided_at %}<span class="chip void">מבוטלת</span>{% endif %}
+        <span class="amount num">₪{{ r.amount | money }}</span>
+        <a class="btn small" href="/receipts/{{ r.no }}/pdf" target="_blank" aria-label="PDF של קבלה {{ r.no }}">{{ icon("file", "i-sm") }}</a>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+<form method="post" action="/me" class="card stack" style="max-width: 640px">
+  <h2>פרטי קשר</h2>
+  <p class="hint">הטלפון משמש לשליחת קבלות ועדכונים בוואטסאפ. שינוי השם לא משנה קבלות שכבר הופקו.</p>
+  <div class="fields">
+    <label class="field"><span>גר בדירה</span><input name="occupant" value="{{ a.occupant }}" maxlength="60" autocomplete="name"></label>
+    <label class="field"><span>טלפון (וואטסאפ)</span><input name="phone" type="tel" dir="ltr" value="{{ a.phone }}" maxlength="20" placeholder="050-0000000" autocomplete="tel"></label>
+  </div>
+  <div class="form-actions"><button class="btn primary">{{ icon("check") }}שמירה</button></div>
+</form>
+{% endblock %}

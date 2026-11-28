@@ -2,7 +2,7 @@
 {% from "_ui.html" import icon %}
 {% block title %}הגדרות{% endblock %}
 {% block content %}
-<div class="page-head"><div><h1>הגדרות</h1></div></div>
+<div class="page-head"><div><h1>הגדרות</h1></div><a class="btn" href="/users">{{ icon("building", "i-sm") }}משתמשים</a></div>
 {% if saved %}<div class="banner ok">{{ icon("check") }}ההגדרות נשמרו.</div>{% endif %}
 
 <form method="post" action="/settings" style="max-width: 720px">

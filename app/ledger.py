@@ -257,6 +257,14 @@ def recent_receipts(conn: sqlite3.Connection, limit: int = 100) -> list[sqlite3.
     """, (limit,)).fetchall()
 
 
+def apartment_receipts(conn: sqlite3.Connection, apt_id: int) -> list[sqlite3.Row]:
+    return conn.execute("""
+        SELECT r.no, r.issued_at, r.voided_at, p.amount, p.method, p.period, p.months
+        FROM receipts r JOIN payments p ON p.id = r.payment_id
+        WHERE p.apt_id = ? ORDER BY r.no DESC
+    """, (apt_id,)).fetchall()
+
+
 # --- marks, cheques and processing ---------------------------------------------
 
 def mark(conn: sqlite3.Connection, apt_id: int, period: str, method: str, today: date, months: int = 1) -> int:
@@ -364,6 +372,50 @@ def update_apartment(conn: sqlite3.Connection, apt_id: int, *, owner: str, occup
             "INSERT INTO charges (apt_id, period, kind, amount, note) VALUES (?, ?, 'opening', ?, 'יתרת פתיחה')",
             (apt_id, db.settings(conn)["start_period"], opening),
         )
+
+
+def update_contact(conn: sqlite3.Connection, apt_id: int, *, occupant: str, phone: str) -> None:
+    """The part of an apartment its resident may change."""
+    _apartment(conn, apt_id)
+    occupant, phone = occupant.strip(), phone.strip()
+    if len(occupant) > 60:
+        raise Invalid("השם ארוך מדי")
+    if not re.fullmatch(r"[0-9+\- ]{0,20}", phone):
+        raise Invalid("טלפון: ספרות בלבד")
+    conn.execute("UPDATE apartments SET occupant = ?, phone = ? WHERE id = ?", (occupant, phone, apt_id))
+
+
+# --- users ----------------------------------------------------------------------
+
+ROLES_HE = {"viewer": "צפייה בלבד", "resident": "דייר"}
+
+
+def users(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    return conn.execute("SELECT * FROM users ORDER BY role, apt_id, email").fetchall()
+
+
+def add_user(conn: sqlite3.Connection, email: str, role: str, apt_id: int | None, now: datetime) -> str:
+    email = email.strip().lower()
+    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email) or len(email) > 254:
+        raise Invalid(f"כתובת מייל לא תקינה: {email}")
+    if role not in ROLES_HE:
+        raise Invalid(f"תפקיד לא מוכר: {role}")
+    if role == "resident":
+        _apartment(conn, apt_id)
+    else:
+        apt_id = None
+    if conn.execute("SELECT 1 FROM users WHERE email = ?", (email,)).fetchone():
+        raise Invalid(f"{email} כבר קיים. לסיסמה חדשה: \"סיסמה חדשה\" ברשימה.")
+    conn.execute("INSERT INTO users (email, role, apt_id, created_at) VALUES (?, ?, ?, ?)",
+                 (email, role, apt_id, now.isoformat(timespec="seconds")))
+    return email
+
+
+def user(conn: sqlite3.Connection, email: str) -> sqlite3.Row:
+    row = conn.execute("SELECT * FROM users WHERE email = ?", (email.strip(),)).fetchone()
+    if row is None:
+        raise Invalid(f"אין משתמש {email}")
+    return row
 
 
 def opening_balances(conn: sqlite3.Connection) -> dict[int, int]:
