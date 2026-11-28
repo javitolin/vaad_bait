@@ -19,9 +19,11 @@ from mangum import Mangum
 import auth
 import control
 import db
+import i18n
 import ledger
 import pdf
 from control import RESIDENT, TREASURER, VIEWER
+from i18n import _
 from ledger import Invalid
 from store import Conflict, Store
 
@@ -85,7 +87,7 @@ MEMBERS = {VIEWER, RESIDENT}
 # route missing here is the treasurer's alone, so a new route starts closed. Routes
 # a resident may open check the apartment with own().
 ACCESS = {
-    "more": MEMBERS, "switch_building": MEMBERS,
+    "more": MEMBERS, "switch_building": MEMBERS, "set_language": MEMBERS,
     "grid": {VIEWER}, "todo": {VIEWER}, "receipts": {VIEWER}, "print_receipts": {VIEWER}, "receipt": {VIEWER},
     "apartments": {VIEWER}, "accounts": {VIEWER},
     "receipt_pdf": MEMBERS, "apartment_statement": MEMBERS,
@@ -123,11 +125,19 @@ def own(request: Request, apt_id: int, missing: str) -> None:
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, dependencies=[Depends(authorize)])
 app.mount("/static", StaticFiles(directory=os.path.join(HERE, "static")), name="static")
 templates = Jinja2Templates(directory=os.path.join(HERE, "templates"))
-templates.env.filters.update(money=ledger.money, period_he=ledger.period_he, periods_he=ledger.periods_he,
+
+
+def months() -> tuple[str, ...]:
+    return tuple(map(_, ledger.MONTHS_HE))
+
+
+# Pages show months in the reader's language; PDFs and WhatsApp texts use ledger's Hebrew.
+templates.env.filters.update(money=ledger.money, period=lambda p: ledger.period_he(p, months()),
+                             periods=lambda p, n=1: ledger.periods_he(p, n, months()),
                              period_add=ledger.period_add, date_he=ledger.date_he,
                              shekels=lambda agorot: f"{round(agorot / 100):,}")
 templates.env.globals.update(METHOD_HE=ledger.METHOD_HE, METHOD_SHORT=ledger.METHOD_SHORT, MONTHS_HE=ledger.MONTHS_HE,
-                             ROLES_HE=control.ROLES_HE)
+                             ROLES_HE=control.ROLES_HE, LANGUAGES=i18n.LANGUAGES, _=_)
 # Changes with the files, so a browser never keeps running last deploy's JS or CSS.
 templates.env.globals["asset_version"] = hashlib.sha256(b"".join(
     open(os.path.join(HERE, "static", name), "rb").read() for name in ("app.css", "app.js")
@@ -146,7 +156,7 @@ def parse_date(text: str, label: str) -> date:
     try:
         return date.fromisoformat(text)
     except ValueError:
-        raise Invalid(f"{label}: תאריך לא תקין") from None
+        raise Invalid(_("{label}: תאריך לא תקין", label=label)) from None
 
 
 def render(request: Request, name: str, status: int = 200, **context) -> Response:
@@ -154,6 +164,7 @@ def render(request: Request, name: str, status: int = 200, **context) -> Respons
     context.update(role=getattr(state, "role", None), building=getattr(state, "building", None),
                    buildings=getattr(state, "buildings", []), superadmin=getattr(state, "superadmin", False))
     context["editor"] = context["role"] == TREASURER
+    context["lang"] = i18n.current.get()
     return templates.TemplateResponse(request, name, context, status_code=status)
 
 
@@ -210,14 +221,24 @@ async def require_session(request: Request, call_next):
     if chosen is None:
         if state.superadmin:
             return await call_next(request)  # authorize() lets them reach /admin only
-        return render(request, "error.html", 403, heading="אין גישה",
-                      message=f"למשתמש {state.user} אין גישה לאף בניין. אפשר לפנות לגזבר.")
+        return render(request, "error.html", 403, heading=_("אין גישה"),
+                      message=_("למשתמש {email} אין גישה לאף בניין. אפשר לפנות לגזבר.", email=state.user))
     state.tid, state.role, state.apt, state.building = chosen["tid"], chosen["role"], chosen["apt_id"], chosen["name"]
     token = _current.set(building_store(chosen["tid"], chosen["wrapped_key"]))
     try:
         return await call_next(request)
     finally:
         _current.reset(token)
+
+
+# Added after require_session, so it runs first and covers its pages and /auth/ too.
+@app.middleware("http")
+async def language(request: Request, call_next):
+    token = i18n.current.set(i18n.pick(request.cookies.get(i18n.COOKIE)))
+    try:
+        return await call_next(request)
+    finally:
+        i18n.current.reset(token)
 
 
 @app.get("/auth/login")
@@ -243,17 +264,17 @@ def invalid(request: Request, exc: Invalid):
 @app.exception_handler(RequestValidationError)
 def malformed(request: Request, exc: RequestValidationError):
     fields = ", ".join(str(e["loc"][-1]) for e in exc.errors())
-    return render(request, "error.html", 400, message=f"שדות חסרים או לא תקינים: {fields}")
+    return render(request, "error.html", 400, message=_("שדות חסרים או לא תקינים: {fields}", fields=fields))
 
 
 @app.exception_handler(Forbidden)
 def forbidden(request: Request, _exc: Forbidden):
-    return render(request, "error.html", 403, heading="אין הרשאה", message="אין לך הרשאה לדף או לפעולה הזאת.")
+    return render(request, "error.html", 403, heading=_("אין הרשאה"), message=_("אין לך הרשאה לדף או לפעולה הזאת."))
 
 
 @app.exception_handler(Conflict)
 def conflict(request: Request, _exc: Conflict):
-    return render(request, "error.html", 409, message="שמירה אחרת התבצעה באותו רגע. רענן את הדף ונסה שוב.")
+    return render(request, "error.html", 409, message=_("שמירה אחרת התבצעה באותו רגע. רענן את הדף ונסה שוב."))
 
 
 # --- pages --------------------------------------------------------------------
@@ -270,6 +291,14 @@ def switch_building(request: Request, tid: Annotated[str, Form()]):
         raise Forbidden()
     response = see("/")
     response.set_cookie(BUILDING_COOKIE, tid, max_age=auth.SESSION_TTL, path="/", secure=True, httponly=True,
+                        samesite="lax")
+    return response
+
+
+@app.post("/language")
+def set_language(lang: Annotated[str, Form()], back: Annotated[str, Form()] = "/"):
+    response = see(local(back, "/"))
+    response.set_cookie(i18n.COOKIE, i18n.pick(lang), max_age=365 * 24 * 3600, path="/", secure=True, httponly=True,
                         samesite="lax")
     return response
 
@@ -327,7 +356,7 @@ def create_payment(
     with store.write() as conn:
         no = ledger.record_payment(
             conn, apt_id=apt_id, period=period, amount=ledger.parse_money(amount), method=method,
-            paid_on=parse_date(paid_on, "תאריך"), now=now(), cheque_no=cheque_no,
+            paid_on=parse_date(paid_on, _("תאריך")), now=now(), cheque_no=cheque_no,
             deposited=bool(deposited), note=note,
         )
     return see(f"/receipts/{no}?new=1" if no else "/todo")
@@ -422,13 +451,13 @@ def stored_receipt(r: dict, settings: dict) -> bytes:
 @app.get("/receipts/print")
 def print_receipts(no: Annotated[list[int], Query()] = []):
     if not no:
-        raise Invalid("לא נבחרו קבלות")
+        raise Invalid(_("לא נבחרו קבלות"))
     with store.read() as conn:
         chosen = sorted((ledger.receipt(conn, n) for n in set(no)), key=lambda r: (r["apt_id"], r["no"]))
         settings = db.settings(conn)
     voided = [str(r["no"]) for r in chosen if r["voided_at"]]
     if voided:
-        raise Invalid(f"קבלה מבוטלת לא מודפסת: {', '.join(voided)}")
+        raise Invalid(_("קבלה מבוטלת לא מודפסת: {numbers}", numbers=", ".join(voided)))
     for r in chosen:
         stored_receipt(r, settings)
     body = pdf.receipts_sheet_pdf([(r, store.location(r["s3_key"])) for r in chosen], settings)
@@ -449,7 +478,7 @@ def receipt_pdf(request: Request, no: int):
     with store.read() as conn:
         r = ledger.receipt(conn, no)
         settings = db.settings(conn)
-    own(request, r["apt_id"], f"אין קבלה {no}")
+    own(request, r["apt_id"], _("אין קבלה {no}", no=no))
     body = stored_receipt(r, settings)
     return Response(body, media_type="application/pdf",
                     headers={"content-disposition": f'inline; filename="receipt-{no}.pdf"'})
@@ -491,7 +520,7 @@ async def save_apartments(request: Request):
 
 @app.get("/apartments/{apt_id}/statement")
 def apartment_statement(request: Request, apt_id: int, year: int | None = None):
-    own(request, apt_id, f"אין דירה {apt_id}")
+    own(request, apt_id, _("אין דירה {apt}", apt=apt_id))
     with store.read() as conn:
         st = ledger.statement(conn, apt_id, year or today().year)
         settings = db.settings(conn)
@@ -533,7 +562,7 @@ def add_recurring(
     vendor: Annotated[str, Form()] = "",
 ):
     if months.strip() and not months.strip().isdigit():
-        raise Invalid("מספר חודשים: מספר שלם, או ריק ללא הגבלה")
+        raise Invalid(_("מספר חודשים: מספר שלם, או ריק ללא הגבלה"))
     with store.write() as conn:
         ledger.add_recurring(conn, category=category, vendor=vendor, amount=ledger.parse_money(amount), account=account,
                              day=day, start_period=start_period, months=int(months) if months.strip() else None)
@@ -556,11 +585,11 @@ async def add_expense(request: Request):
     for upload in uploads:
         data = await upload.read()
         if len(data) > MAX_UPLOAD:
-            raise Invalid(f"הקובץ {upload.filename} גדול מ-5MB")
+            raise Invalid(_("הקובץ {name} גדול מ-5MB", name=upload.filename))
         files.append((upload.filename, upload.content_type or "", data))
     with store.write() as conn:
         expense_id = ledger.add_expense(
-            conn, day=parse_date(str(form.get("date", "")), "תאריך"), vendor=str(form.get("vendor", "")),
+            conn, day=parse_date(str(form.get("date", "")), _("תאריך")), vendor=str(form.get("vendor", "")),
             category=str(form.get("category", "")), amount=ledger.parse_money(str(form.get("amount", ""))),
             account=str(form.get("account", "")), note=str(form.get("note", "")),
         )
@@ -576,7 +605,7 @@ def expense_file(file_id: int):
         f = ledger.expense_file(conn, file_id)
     body = store.get_file(f["s3_key"])
     if body is None:
-        raise Invalid("הקובץ לא נמצא באחסון")
+        raise Invalid(_("הקובץ לא נמצא באחסון"))
     return Response(body, media_type=f["content_type"], headers={"content-disposition": "inline"})
 
 
@@ -617,7 +646,7 @@ def save_openings(
 ):
     with store.write() as conn:
         db.save_settings(conn, {
-            "accounts_start": parse_date(accounts_start, "תאריך פתיחה").isoformat(),
+            "accounts_start": parse_date(accounts_start, _("תאריך פתיחה")).isoformat(),
             "opening_bank": str(ledger.parse_money(opening_bank)),
             "opening_treasurer": str(ledger.parse_money(opening_treasurer)),
         })
@@ -627,7 +656,7 @@ def save_openings(
 @app.post("/accounts/statement")
 def bank_statement(day: Annotated[str, Form()], balance: Annotated[str, Form()]):
     with store.write() as conn:
-        ledger.record_bank_statement(conn, parse_date(day, "תאריך"), ledger.parse_money(balance))
+        ledger.record_bank_statement(conn, parse_date(day, _("תאריך")), ledger.parse_money(balance))
     return see("/accounts")
 
 
@@ -640,7 +669,7 @@ def add_transfer(
     note: Annotated[str, Form()] = "",
 ):
     with store.write() as conn:
-        ledger.add_transfer(conn, day=parse_date(day, "תאריך"), from_account=from_account,
+        ledger.add_transfer(conn, day=parse_date(day, _("תאריך")), from_account=from_account,
                             amount=ledger.parse_money(amount), cheque_no=cheque_no, note=note)
     return see("/accounts")
 
@@ -654,7 +683,7 @@ def add_income(
     note: Annotated[str, Form()] = "",
 ):
     with store.write() as conn:
-        ledger.add_income(conn, day=parse_date(day, "תאריך"), description=description,
+        ledger.add_income(conn, day=parse_date(day, _("תאריך")), description=description,
                           amount=ledger.parse_money(amount), account=account, note=note)
     return see("/accounts#incomes")
 
@@ -724,7 +753,8 @@ def save_my_apartment(request: Request, occupant: Annotated[str, Form()] = "", p
 # --- users (a building's treasurer) ---------------------------------------------
 
 def invite(request: Request, email: str, password: str, phone: str) -> dict:
-    """The one-time password, ready to send. It is shown once and never stored."""
+    """The one-time password, ready to send. It is shown once and never stored. The
+    text stays Hebrew, like every message sent out of the app."""
     site = auth.SITE_URL or str(request.base_url).rstrip("/")
     text = (f"שלום! נפתח לך חשבון במערכת ועד הבית.\nכניסה: {site}\nמשתמש: {email}\n"
             f"סיסמה חד-פעמית: {password}\nבכניסה הראשונה המערכת תבקש לבחור סיסמה חדשה.")
@@ -739,11 +769,13 @@ def apartment_phone(apt_id: int | None) -> str:
     with store.read() as conn:
         row = conn.execute("SELECT phone FROM apartments WHERE id = ?", (apt_id,)).fetchone()
     if row is None:
-        raise Invalid(f"אין דירה {apt_id}")
+        raise Invalid(_("אין דירה {apt}", apt=apt_id))
     return row[0]
 
 
-ALREADY = "ל-{} כבר יש כניסה למערכת: נוסף/ה עם הכניסה הקיימת. אם לא מצליחים להיכנס: \"סיסמה חדשה\"."
+def already(email: str) -> str:
+    return _("ל-{email} כבר יש כניסה למערכת: נוסף/ה עם הכניסה הקיימת. אם לא מצליחים להיכנס: \"סיסמה חדשה\".",
+             email=email)
 
 
 def users_page(request: Request, issued: dict | None = None, notice: str = "") -> Response:
@@ -769,7 +801,7 @@ def add_user(request: Request, email: Annotated[str, Form()], role: Annotated[st
         # Inside the write: if Cognito refuses, the membership is rolled back with it.
         password = auth.create_login(email, recover=not control.elsewhere(conn, request.state.tid, email))
     if password is None:
-        return users_page(request, notice=ALREADY.format(email))
+        return users_page(request, notice=already(email))
     return users_page(request, issued=invite(request, email, password, phone))
 
 
@@ -780,7 +812,7 @@ def reset_user(request: Request, email: Annotated[str, Form()]):
         # Resetting a login that also belongs to another building would let this
         # building's treasurer into that one.
         if control.elsewhere(conn, request.state.tid, u["email"]):
-            raise Invalid(f"{u['email']} רשום/ה גם בבניין אחר. סיסמה חדשה: \"שכחתי סיסמה\" במסך הכניסה.")
+            raise Invalid(_("{email} רשום/ה גם בבניין אחר. סיסמה חדשה: \"שכחתי סיסמה\" במסך הכניסה.", email=u["email"]))
     password = auth.reset_login(u["email"])
     return users_page(request, issued=invite(request, u["email"], password, apartment_phone(u["apt_id"])))
 
@@ -788,14 +820,14 @@ def reset_user(request: Request, email: Annotated[str, Form()]):
 @app.post("/users/remove")
 def remove_user(request: Request, email: Annotated[str, Form()]):
     if email.strip().lower() == request.state.user.lower():
-        raise Invalid("אי אפשר להסיר את עצמך.")
+        raise Invalid(_("אי אפשר להסיר את עצמך."))
     tid = request.state.tid
     with control_store().write() as conn:
         u = control.member(conn, tid, email)
         conn.execute("DELETE FROM members WHERE tid = ? AND email = ?", (tid, u["email"]))
         if not control.elsewhere(conn, tid, u["email"]):
             auth.disable_login(u["email"])
-    return users_page(request, notice=f"{u['email']} הוסר/ה.")
+    return users_page(request, notice=_("{email} הוסר/ה.", email=u["email"]))
 
 
 # --- the service owner (superadmin) ----------------------------------------------
@@ -841,9 +873,9 @@ def admin(request: Request):
 def create_building(request: Request, name: Annotated[str, Form()], apartments: Annotated[int, Form()],
                     email: Annotated[str, Form()]):
     if not 1 <= apartments <= 500:
-        raise Invalid("מספר דירות: בין 1 ל-500")
+        raise Invalid(_("מספר דירות: בין 1 ל-500"))
     tid = control.new_tid()
-    _, wrapped = control.new_tenant_key(master_key(), tid)
+    wrapped = control.new_tenant_key(master_key(), tid)[1]  # not `_, wrapped`: that would hide _() here
     with control_store().write() as conn:
         control.add_tenant(conn, tid, name, wrapped, now())
         email = control.add_member(conn, tid, email, TREASURER, None, now())
@@ -853,7 +885,7 @@ def create_building(request: Request, name: Annotated[str, Form()], apartments: 
             db.save_settings(building, {"building_name": name.strip()})
         password = auth.create_login(email, recover=not control.elsewhere(conn, tid, email))
     if password is None:
-        return admin_page(request, notice=ALREADY.format(email))
+        return admin_page(request, notice=already(email))
     return admin_page(request, issued=invite(request, email, password, ""))
 
 

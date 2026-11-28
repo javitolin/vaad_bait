@@ -1,15 +1,15 @@
 {% extends "base.html" %}
 {% from "_ui.html" import icon, apt_name %}
-{% block title %}דירות{% endblock %}
+{% block title %}{{ _("דירות") }}{% endblock %}
 {% block content %}
 <div class="page-head">
-  <div><p class="eyebrow">{{ apartments | length }} דירות</p><h1>דירות</h1></div>
+  <div><p class="eyebrow">{{ _("{n} דירות", n=apartments | length) }}</p><h1>{{ _("דירות") }}</h1></div>
 </div>
-{% if saved %}<div class="banner ok">{{ icon("check") }}כל הדירות נשמרו.</div>{% endif %}
+{% if saved %}<div class="banner ok">{{ icon("check") }}{{ _("כל הדירות נשמרו.") }}</div>{% endif %}
 {% if editor %}
 <p class="hint" style="margin-bottom: 16px">
-  חוב פתיחה: דמי ועד שהדירה חייבה לפני תחילת השימוש במערכת (מספר שלילי = זכות).
-  החלפת דייר: פשוט לשנות את השם — קבלות ותשלומים קודמים שומרים את שם מי ששילם אז.
+  {{ _("חוב פתיחה: דמי ועד שהדירה חייבה לפני תחילת השימוש במערכת (מספר שלילי = זכות).") }}
+  {{ _("החלפת דייר: פשוט לשנות את השם — קבלות ותשלומים קודמים שומרים את שם מי ששילם אז.") }}
 </p>
 {% endif %}
 <form method="post" action="/apartments" id="apartments-form">
@@ -18,26 +18,26 @@
     <section class="card apt-card" id="apt-{{ a.id }}">
       <div class="card-head">
         <span class="apt-no">{{ a.id }}</span>
-        <div class="list-main"><b>{{ apt_name(a) }}</b><small>{{ METHOD_SHORT[a.default_method] }} · ₪{{ a.monthly_fee | money }} לחודש</small></div>
+        <div class="list-main"><b>{{ apt_name(a) }}</b><small>{{ _(METHOD_SHORT[a.default_method]) }} · {{ _("₪{amount} לחודש", amount=a.monthly_fee | money) }}</small></div>
       </div>
       <div class="fields">
-        <label class="field"><span>גר בדירה</span><input name="occupant_{{ a.id }}" value="{{ a.occupant }}" autocomplete="off"></label>
-        <label class="field"><span>בעלים</span><input name="owner_{{ a.id }}" value="{{ a.owner }}" autocomplete="off"></label>
-        <label class="field"><span>טלפון (וואטסאפ)</span><input name="phone_{{ a.id }}" type="tel" dir="ltr" value="{{ a.phone }}" placeholder="050-0000000"></label>
-        <label class="field"><span>דמי ועד ₪</span><input name="monthly_fee_{{ a.id }}" inputmode="decimal" value="{{ a.monthly_fee | money }}" required></label>
-        <label class="field"><span>אמצעי תשלום רגיל</span>
+        <label class="field"><span>{{ _("גר בדירה") }}</span><input name="occupant_{{ a.id }}" value="{{ a.occupant }}" autocomplete="off"></label>
+        <label class="field"><span>{{ _("בעלים") }}</span><input name="owner_{{ a.id }}" value="{{ a.owner }}" autocomplete="off"></label>
+        <label class="field"><span>{{ _("טלפון (וואטסאפ)") }}</span><input name="phone_{{ a.id }}" type="tel" dir="ltr" value="{{ a.phone }}" placeholder="050-0000000"></label>
+        <label class="field"><span>{{ _("דמי ועד ₪") }}</span><input name="monthly_fee_{{ a.id }}" inputmode="decimal" value="{{ a.monthly_fee | money }}" required></label>
+        <label class="field"><span>{{ _("אמצעי תשלום רגיל") }}</span>
           <select name="default_method_{{ a.id }}">
-            {% for key, label in METHOD_HE.items() %}<option value="{{ key }}" {{ "selected" if key == a.default_method }}>{{ label }}</option>{% endfor %}
+            {% for key, label in METHOD_HE.items() %}<option value="{{ key }}" {{ "selected" if key == a.default_method }}>{{ _(label) }}</option>{% endfor %}
           </select>
         </label>
-        <label class="field"><span>חוב פתיחה (דמי ועד) ₪</span><input name="opening_{{ a.id }}" inputmode="decimal" value="{{ opening.get(a.id, 0) | money }}"></label>
+        <label class="field"><span>{{ _("חוב פתיחה (דמי ועד) ₪") }}</span><input name="opening_{{ a.id }}" inputmode="decimal" value="{{ opening.get(a.id, 0) | money }}"></label>
       </div>
       <div class="row">
-        <a class="btn small" href="/apartments/{{ a.id }}/statement?year={{ year }}" target="_blank">{{ icon("file", "i-sm") }}PDF של תשלומים {{ year }}</a>
+        <a class="btn small" href="/apartments/{{ a.id }}/statement?year={{ year }}" target="_blank">{{ icon("file", "i-sm") }}{{ _("PDF של תשלומים {year}", year=year) }}</a>
         {% if editor %}
         <button type="button" class="btn small wa" data-share data-pdf="/apartments/{{ a.id }}/statement?year={{ year }}"
                 data-name="statement-{{ a.id }}-{{ year }}.pdf" data-text="{{ shares[a.id] }}" data-phone="{{ phones[a.id] }}"
-                {{ "disabled" if not phones[a.id] }} title="{{ '' if phones[a.id] else 'אין טלפון — להוסיף למעלה ולשמור' }}">{{ icon("chat", "i-sm") }}שליחה</button>
+                {{ "disabled" if not phones[a.id] }} title="{{ '' if phones[a.id] else _('אין טלפון — להוסיף למעלה ולשמור') }}">{{ icon("chat", "i-sm") }}{{ _("שליחה") }}</button>
         {% endif %}
       </div>
     </section>
@@ -45,8 +45,8 @@
   </fieldset>
   {% if editor %}
   <div class="save-bar">
-    <span class="hint" data-dirty-hint hidden>יש שינויים שלא נשמרו</span>
-    <button class="btn primary lg">{{ icon("check") }}שמירת כל הדירות</button>
+    <span class="hint" data-dirty-hint hidden>{{ _("יש שינויים שלא נשמרו") }}</span>
+    <button class="btn primary lg">{{ icon("check") }}{{ _("שמירת כל הדירות") }}</button>
   </div>
   {% endif %}
 </form>

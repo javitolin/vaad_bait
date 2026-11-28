@@ -1,38 +1,38 @@
 {% extends "base.html" %}
 {% from "_ui.html" import icon %}
-{% block title %}לטיפול{% endblock %}
+{% block title %}{{ _("לטיפול") }}{% endblock %}
 {% block content %}
 <div class="page-head">
-  <div><p class="eyebrow">{{ held | length }} פריטים</p><h1>לטיפול</h1></div>
+  <div><p class="eyebrow">{{ _("{n} פריטים", n=held | length) }}</p><h1>{{ _("לטיפול") }}</h1></div>
 </div>
 
 {% if due and editor %}
-<form method="post" action="/deposit-due" class="banner warn" data-confirm="להפקיד {{ due }} צ׳קים ולהפיק קבלות?">
+<form method="post" action="/deposit-due" class="banner warn" data-confirm="{{ _('להפקיד {n} צ׳קים ולהפיק קבלות?', n=due) }}">
   <input type="hidden" name="back" value="/todo">
-  {{ icon("clock") }}<span>{{ due }} צ׳קים עם מספר, לחודש הזה ולפניו</span>
-  <button class="btn primary small">הפקדה והפקת קבלות</button>
+  {{ icon("clock") }}<span>{{ _("{n} צ׳קים עם מספר, לחודש הזה ולפניו", n=due) }}</span>
+  <button class="btn primary small">{{ _("הפקדה והפקת קבלות") }}</button>
 </form>
 {% endif %}
 
 {% if issued %}
 <section class="card flush">
   <div class="card-head">
-    <h2>הופקו היום, לשליחה</h2>
-    <a class="btn small" href="/receipts/print?no={{ issued | map(attribute='r.no') | join('&no=') }}" target="_blank">{{ icon("print", "i-sm") }}הדפסת כולן</a>
+    <h2>{{ _("הופקו היום, לשליחה") }}</h2>
+    <a class="btn small" href="/receipts/print?no={{ issued | map(attribute='r.no') | join('&no=') }}" target="_blank">{{ icon("print", "i-sm") }}{{ _("הדפסת כולן") }}</a>
   </div>
   <ul class="list" style="margin-top: 8px">
     {% for x in issued %}
     <li>
       <span class="apt-no">{{ x.r.apt_id }}</span>
       <div class="list-main">
-        <b>{{ x.r.name or "דירה " ~ x.r.apt_id }}</b>
-        <small><a href="/receipts/{{ x.r.no }}">קבלה {{ x.r.no }}</a> · {{ x.r.period | periods_he(x.r.months) }} · ₪{{ x.r.amount | money }}</small>
+        <b>{{ x.r.name or _("דירה {n}", n=x.r.apt_id) }}</b>
+        <small><a href="/receipts/{{ x.r.no }}">{{ _("קבלה {no}", no=x.r.no) }}</a> · {{ x.r.period | periods(x.r.months) }} · ₪{{ x.r.amount | money }}</small>
       </div>
       <div class="list-end">
         {% if editor %}
         <button type="button" class="btn wa small" data-share data-pdf="/receipts/{{ x.r.no }}/pdf"
                 data-name="receipt-{{ x.r.no }}.pdf" data-text="{{ x.text }}" data-phone="{{ x.phone }}"
-                {{ "disabled" if not x.phone }} title="{{ '' if x.phone else 'אין טלפון לדירה' }}">{{ icon("chat", "i-sm") }}וואטסאפ</button>
+                {{ "disabled" if not x.phone }} title="{{ '' if x.phone else _('אין טלפון לדירה') }}">{{ icon("chat", "i-sm") }}{{ _("וואטסאפ") }}</button>
         {% endif %}
       </div>
     </li>
@@ -43,22 +43,22 @@
 
 {% if reminders %}
 <section class="card flush">
-  <div class="card-head"><h2>חובות פתוחים</h2><span class="muted">אחרי מה שכבר התקבל</span></div>
+  <div class="card-head"><h2>{{ _("חובות פתוחים") }}</h2><span class="muted">{{ _("אחרי מה שכבר התקבל") }}</span></div>
   <ul class="list" style="margin-top: 8px">
     {% for d in reminders %}
     <li>
       <span class="apt-no">{{ d.apartment.id }}</span>
       <div class="list-main">
-        <b>{{ d.apartment.occupant or d.apartment.owner or "דירה " ~ d.apartment.id }}</b>
-        <small class="owed-text">חוב ₪{{ d.owed | money }}</small>
+        <b>{{ d.apartment.occupant or d.apartment.owner or _("דירה {n}", n=d.apartment.id) }}</b>
+        <small class="owed-text">{{ _("חוב ₪{amount}", amount=d.owed | money) }}</small>
       </div>
       <div class="list-end">
         <a class="btn small" href="/apartments/{{ d.apartment.id }}/statement?year={{ year }}" target="_blank">{{ icon("file", "i-sm") }}PDF</a>
         {% if editor %}
         {% if d.phone %}
-        <a class="btn small wa" href="https://wa.me/{{ d.phone }}?text={{ d.text | urlencode }}" target="_blank" rel="noopener">{{ icon("chat", "i-sm") }}תזכורת</a>
+        <a class="btn small wa" href="https://wa.me/{{ d.phone }}?text={{ d.text | urlencode }}" target="_blank" rel="noopener">{{ icon("chat", "i-sm") }}{{ _("תזכורת") }}</a>
         {% else %}
-        <button type="button" class="btn small wa" disabled title="אין טלפון לדירה">{{ icon("chat", "i-sm") }}תזכורת</button>
+        <button type="button" class="btn small wa" disabled title="{{ _('אין טלפון לדירה') }}">{{ icon("chat", "i-sm") }}{{ _("תזכורת") }}</button>
         {% endif %}
         {% endif %}
       </div>
@@ -71,32 +71,32 @@
 {% if held %}
 {% for period, items in held | groupby("period") %}
 <section class="card flush">
-  <div class="card-head"><h2>{{ period | period_he }}</h2><span class="muted">{{ items | length }}</span></div>
+  <div class="card-head"><h2>{{ period | period }}</h2><span class="muted">{{ items | length }}</span></div>
   <ul class="list" style="margin-top: 8px">
     {% for p in items %}
     <li>
       <span class="apt-no">{{ p.apt_id }}</span>
       <div class="list-main">
-        <b>{{ p.name or "דירה " ~ p.apt_id }}</b>
-        <small>{{ METHOD_HE[p.method] }}{% if p.cheque_no %} {{ p.cheque_no }}{% endif %} · ₪{{ p.amount | money }}{% if p.months > 1 %} · {{ p.period | periods_he(p.months) }}{% endif %}</small>
+        <b>{{ p.name or _("דירה {n}", n=p.apt_id) }}</b>
+        <small>{{ _(METHOD_HE[p.method]) }}{% if p.cheque_no %} {{ p.cheque_no }}{% endif %} · ₪{{ p.amount | money }}{% if p.months > 1 %} · {{ p.period | periods(p.months) }}{% endif %}</small>
       </div>
       <div class="list-end">
         {% if editor %}
         {% if p.method == "cheque" and not p.cheque_no %}
           <form method="post" action="/payments/{{ p.id }}/cheque" class="inline-add">
             <input type="hidden" name="back" value="/todo">
-            <input name="cheque_no" inputmode="numeric" placeholder="מספר צ׳ק" aria-label="מספר צ׳ק לדירה {{ p.apt_id }}" required>
-            <button class="btn small">הוסף</button>
+            <input name="cheque_no" inputmode="numeric" placeholder="{{ _('מספר צ׳ק') }}" aria-label="{{ _('מספר צ׳ק לדירה {n}', n=p.apt_id) }}" required>
+            <button class="btn small">{{ _("הוסף") }}</button>
           </form>
         {% else %}
           <form method="post" action="/payments/{{ p.id }}/clear">
             <input type="hidden" name="back" value="/todo">
-            <button class="btn primary small">{{ icon("receipt", "i-sm") }}{{ "הופקד" if p.method == "cheque" else "הפקת קבלה" }}</button>
+            <button class="btn primary small">{{ icon("receipt", "i-sm") }}{{ _("הופקד") if p.method == "cheque" else _("הפקת קבלה") }}</button>
           </form>
           {% if p.method == "cheque" %}
-          <form method="post" action="/payments/{{ p.id }}/bounce" data-confirm="לסמן את צ׳ק {{ p.cheque_no }} כחוזר?">
+          <form method="post" action="/payments/{{ p.id }}/bounce" data-confirm="{{ _('לסמן את צ׳ק {no} כחוזר?', no=p.cheque_no) }}">
             <input type="hidden" name="back" value="/todo">
-            <button class="btn small danger" aria-label="חזר">{{ icon("x", "i-sm") }}</button>
+            <button class="btn small danger" aria-label="{{ _('חזר') }}">{{ icon("x", "i-sm") }}</button>
           </form>
           {% endif %}
         {% endif %}
@@ -108,6 +108,6 @@
 </section>
 {% endfor %}
 {% else %}
-<section class="card"><div class="empty">{{ icon("inbox") }}<p>אין מה לטפל. סימונים חדשים מהדף הראשי יופיעו כאן.</p></div></section>
+<section class="card"><div class="empty">{{ icon("inbox") }}<p>{{ _("אין מה לטפל. סימונים חדשים מהדף הראשי יופיעו כאן.") }}</p></div></section>
 {% endif %}
 {% endblock %}

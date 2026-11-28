@@ -10,6 +10,7 @@ from urllib.parse import urlencode
 import auth
 import control
 import db
+import i18n
 import ledger
 from control import RESIDENT, TREASURER, VIEWER
 
@@ -57,11 +58,14 @@ class AccessTest(unittest.TestCase):
         auth._hmac_key = None
         cls.data.cleanup()
 
-    def call(self, method: str, path: str, who: str, form: dict | None = None, building: str = "") -> tuple[int, str]:
+    def call(self, method: str, path: str, who: str, form: dict | None = None, building: str = "",
+             lang: str = "") -> tuple[int, str]:
         kind = auth.SUPERADMIN if who == ROOT else auth.MEMBER
         cookie = f"{auth.SESSION_COOKIE}={auth.sign_session(who, kind, int(time.time()) + 60, KEY)}"
         if building:
             cookie += f"; {self.main.BUILDING_COOKIE}={building}"
+        if lang:
+            cookie += f"; {i18n.COOKIE}={lang}"
         path, _, query = path.partition("?")
         body = urlencode(form or {}).encode()
         scope = {
@@ -94,12 +98,12 @@ class AccessTest(unittest.TestCase):
         self.assertEqual(self.main.ADMIN & (set(self.main.ACCESS) | self.main.PUBLIC), set())
         allowed = lambda role: {n for n, roles in self.main.ACCESS.items() if role in roles}  # noqa: E731
         self.assertEqual(allowed(RESIDENT), {
-            "more", "switch_building", "receipt_pdf", "apartment_statement", "expenses_page", "expense_file",
+            "more", "switch_building", "set_language", "receipt_pdf", "apartment_statement", "expenses_page", "expense_file",
             "summary_pdf", "my_apartment", "save_my_apartment",
         })
         changes = {r.name for r in self.main.app.routes if set(getattr(r, "methods", ())) - {"GET", "HEAD"}}
-        self.assertEqual(allowed(VIEWER) & changes, {"switch_building"})
-        self.assertEqual(allowed(RESIDENT) & changes, {"switch_building", "save_my_apartment"})
+        self.assertEqual(allowed(VIEWER) & changes, {"switch_building", "set_language"})
+        self.assertEqual(allowed(RESIDENT) & changes, {"switch_building", "set_language", "save_my_apartment"})
         self.assertEqual(self.main.ADMIN & changes, {"create_building"})
         self.assertEqual(self.main.PUBLIC & changes, set())
 
@@ -216,10 +220,23 @@ class AccessTest(unittest.TestCase):
             "resident@example.com": ("/me", "/expenses", "/expenses?view=months", "/more"),
             ROOT: ("/admin",),
         }
-        for who, paths in pages.items():
-            for path in paths:
-                with self.subTest(who=who, path=path):
-                    self.assertEqual(self.status("GET", path, who), 200)
+        for lang in i18n.LANGUAGES:
+            for who, paths in pages.items():
+                for path in paths:
+                    with self.subTest(lang=lang, who=who, path=path):
+                        status, page = self.call("GET", path, who, lang=lang)
+                        self.assertEqual(status, 200)
+                        self.assertIn(f'<html lang="{lang}" dir="{"rtl" if lang == "he" else "ltr"}">', page)
+
+    def test_language(self):
+        for chosen, back, kept, goes in (("ru", "/me?year=2026", "ru", "/me?year=2026"), ("xx", "//elsewhere", "he", "/")):
+            status, _ = self.call("POST", "/language", "resident@example.com", {"lang": chosen, "back": back})
+            self.assertEqual((status, self.headers[b"location"].decode()), (303, goes))
+            self.assertIn(f"{i18n.COOKIE}={kept};", self.headers[b"set-cookie"].decode())
+        # An error raised deep in ledger arrives in the reader's language.
+        status, page = self.call("GET", "/receipts/999999/pdf", "resident@example.com", lang="en")
+        self.assertEqual(status, 400)
+        self.assertIn("No receipt 999999", page)
 
 
 if __name__ == "__main__":

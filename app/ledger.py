@@ -5,6 +5,7 @@ from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 
 import db
+from i18n import _
 
 FIRST_RECEIPT = 1000
 
@@ -17,16 +18,16 @@ PERIOD = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
 
 
 class Invalid(ValueError):
-    """Input the treasurer has to fix; the message is shown as is."""
+    """Input the treasurer has to fix; the message, already in the reader's language, is shown as is."""
 
 
 def parse_money(text: str) -> int:
     try:
         value = Decimal(str(text).replace(",", "").replace("₪", "").strip() or "0")
     except InvalidOperation:
-        raise Invalid(f"סכום לא תקין: {text}") from None
+        raise Invalid(_("סכום לא תקין: {text}", text=text)) from None
     if value != value.quantize(Decimal("0.01")):
-        raise Invalid(f"סכום עם יותר משתי ספרות אחרי הנקודה: {text}")
+        raise Invalid(_("סכום עם יותר משתי ספרות אחרי הנקודה: {text}", text=text))
     return int(value * 100)
 
 
@@ -38,7 +39,7 @@ def money(agorot: int) -> str:
 
 def check_period(period: str) -> str:
     if not PERIOD.match(period or ""):
-        raise Invalid(f"חודש לא תקין: {period}")
+        raise Invalid(_("חודש לא תקין: {period}", period=period))
     return period
 
 
@@ -53,20 +54,20 @@ def date_add_months(day: date, months: int) -> date:
     return date(year, month, min(day.day, calendar.monthrange(year, month)[1]))
 
 
-def period_he(period: str) -> str:
-    return f"{MONTHS_HE[int(period[5:]) - 1]} {period[:4]}"
+def period_he(period: str, names: tuple[str, ...] = MONTHS_HE) -> str:
+    return f"{names[int(period[5:]) - 1]} {period[:4]}"
 
 
 def covers(period: str, months: int) -> list[str]:
     return [period_add(period, i) for i in range(months)]
 
 
-def periods_he(period: str, months: int = 1) -> str:
+def periods_he(period: str, months: int = 1, names: tuple[str, ...] = MONTHS_HE) -> str:
     last = period_add(period, months - 1)
     if last == period:
-        return period_he(period)
-    start = MONTHS_HE[int(period[5:]) - 1] if last[:4] == period[:4] else period_he(period)
-    return f"{start}–{period_he(last)}"
+        return period_he(period, names)
+    start = names[int(period[5:]) - 1] if last[:4] == period[:4] else period_he(period, names)
+    return f"{start}–{period_he(last, names)}"
 
 
 def date_he(iso: str) -> str:
@@ -130,7 +131,7 @@ def grid(conn: sqlite3.Connection, year: int, current: str) -> dict[tuple[int, s
     def cell(apt: int, period: str) -> dict:
         return cells.setdefault((apt, period), {
             "due": 0, "paid": 0, "held_id": None, "method": None, "cheque_no": None,
-            "receipt": None, "bounced": False, "covers": "",
+            "receipt": None, "bounced": False, "covers": None,
         })
 
     prefix = f"{year:04d}-%"
@@ -150,7 +151,7 @@ def grid(conn: sqlite3.Connection, year: int, current: str) -> dict[tuple[int, s
                 continue
             c = cell(p["apt_id"], period)
             if p["months"] > 1:
-                c["covers"] = periods_he(p["period"], p["months"])
+                c["covers"] = (p["period"], p["months"])  # shown in the reader's language
             if p["status"] == "cleared":
                 c["paid"] += share + (extra if i == 0 else 0)
                 c["method"] = c["method"] or p["method"]
@@ -183,7 +184,7 @@ def apartment_name(apartment: sqlite3.Row) -> str:
 def _apartment(conn: sqlite3.Connection, apt_id: int) -> sqlite3.Row:
     row = conn.execute("SELECT * FROM apartments WHERE id = ?", (apt_id,)).fetchone()
     if row is None:
-        raise Invalid(f"אין דירה {apt_id}")
+        raise Invalid(_("אין דירה {apt}", apt=apt_id))
     return row
 
 
@@ -193,13 +194,13 @@ def record_payment(conn: sqlite3.Connection, *, apt_id: int, period: str, amount
     apartment = _apartment(conn, apt_id)
     check_period(period)
     if method not in ACCOUNT:
-        raise Invalid(f"אמצעי תשלום לא מוכר: {method}")
+        raise Invalid(_("אמצעי תשלום לא מוכר: {method}", method=method))
     if amount <= 0:
-        raise Invalid("הסכום חייב להיות גדול מאפס")
+        raise Invalid(_("הסכום חייב להיות גדול מאפס"))
     cheque_no = cheque_no.strip()
     status = "held" if method == "cheque" and not deposited else "cleared"
     if method == "cheque" and status == "cleared" and not cheque_no:
-        raise Invalid("חסר מספר צ׳ק")
+        raise Invalid(_("חסר מספר צ׳ק"))
     payment_id = conn.execute(
         "INSERT INTO payments (apt_id, date, amount, method, account, period, cheque_no, status, note) "
         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -221,12 +222,12 @@ def issue_receipt(conn: sqlite3.Connection, payment_id: int, now: datetime) -> i
 
 def void_receipt(conn: sqlite3.Connection, no: int, reason: str, now: datetime) -> None:
     if not reason.strip():
-        raise Invalid("חובה לכתוב סיבת ביטול")
+        raise Invalid(_("חובה לכתוב סיבת ביטול"))
     row = conn.execute("SELECT payment_id, s3_key, voided_at FROM receipts WHERE no = ?", (no,)).fetchone()
     if row is None:
-        raise Invalid(f"אין קבלה {no}")
+        raise Invalid(_("אין קבלה {no}", no=no))
     if row["voided_at"]:
-        raise Invalid(f"קבלה {no} כבר מבוטלת")
+        raise Invalid(_("קבלה {no} כבר מבוטלת", no=no))
     # A new key, so the PDF the resident already has stays untouched in S3.
     conn.execute(
         "UPDATE receipts SET voided_at = ?, void_reason = ?, s3_key = ? WHERE no = ?",
@@ -244,7 +245,7 @@ def receipt(conn: sqlite3.Connection, no: int) -> dict:
         WHERE r.no = ?
     """, (no,)).fetchone()
     if row is None:
-        raise Invalid(f"אין קבלה {no}")
+        raise Invalid(_("אין קבלה {no}", no=no))
     return dict(row)
 
 
@@ -272,17 +273,18 @@ def mark(conn: sqlite3.Connection, apt_id: int, period: str, method: str, today:
     apartment = _apartment(conn, apt_id)
     check_period(period)
     if method not in ACCOUNT:
-        raise Invalid(f"אמצעי תשלום לא מוכר: {method}")
+        raise Invalid(_("אמצעי תשלום לא מוכר: {method}", method=method))
     if not 1 <= months <= 12:
-        raise Invalid(f"מספר חודשים לא תקין: {months}")
+        raise Invalid(_("מספר חודשים לא תקין: {months}", months=months))
     if apartment["monthly_fee"] <= 0:
-        raise Invalid(f"לדירה {apt_id} אין דמי ועד")
+        raise Invalid(_("לדירה {apt} אין דמי ועד", apt=apt_id))
     taken = {p for row in conn.execute(
         "SELECT period, months FROM payments WHERE apt_id = ? AND status IN ('held', 'cleared')", (apt_id,)
     ) for p in covers(row["period"], row["months"])}
     clash = [p for p in covers(period, months) if p in taken]
     if clash:
-        raise Invalid(f"דירה {apt_id} כבר מסומנת ל{period_he(clash[0])}")
+        raise Invalid(_("דירה {apt} כבר מסומנת ל{month}", apt=apt_id,
+                        month=period_he(clash[0], tuple(map(_, MONTHS_HE)))))
     return conn.execute(
         "INSERT INTO payments (apt_id, date, amount, method, account, period, months, status) "
         "VALUES (?, ?, ?, ?, ?, ?, ?, 'held')",
@@ -293,7 +295,7 @@ def mark(conn: sqlite3.Connection, apt_id: int, period: str, method: str, today:
 def _held(conn: sqlite3.Connection, payment_id: int) -> sqlite3.Row:
     row = conn.execute("SELECT * FROM payments WHERE id = ?", (payment_id,)).fetchone()
     if row is None or row["status"] != "held":
-        raise Invalid("התשלום כבר טופל או לא קיים")
+        raise Invalid(_("התשלום כבר טופל או לא קיים"))
     return row
 
 
@@ -306,9 +308,9 @@ def unmark(conn: sqlite3.Connection, payment_id: int) -> None:
 def set_cheque_no(conn: sqlite3.Connection, payment_id: int, cheque_no: str) -> None:
     row = _held(conn, payment_id)
     if row["method"] != "cheque":
-        raise Invalid("רק לצ׳ק יש מספר")
+        raise Invalid(_("רק לצ׳ק יש מספר"))
     if not cheque_no.strip():
-        raise Invalid("חסר מספר צ׳ק")
+        raise Invalid(_("חסר מספר צ׳ק"))
     conn.execute("UPDATE payments SET cheque_no = ? WHERE id = ?", (cheque_no.strip(), payment_id))
 
 
@@ -316,7 +318,7 @@ def clear_payment(conn: sqlite3.Connection, payment_id: int, today: date, now: d
     """Deposit a cheque or confirm a transfer/cash: the receipt is issued here."""
     row = _held(conn, payment_id)
     if row["method"] == "cheque" and not row["cheque_no"]:
-        raise Invalid("קודם להוסיף את מספר הצ׳ק")
+        raise Invalid(_("קודם להוסיף את מספר הצ׳ק"))
     conn.execute("UPDATE payments SET status = 'cleared', date = ? WHERE id = ?", (today.isoformat(), payment_id))
     return issue_receipt(conn, payment_id, now)
 
@@ -332,9 +334,9 @@ def held_payments(conn: sqlite3.Connection) -> list[sqlite3.Row]:
 def bounce_cheque(conn: sqlite3.Connection, payment_id: int, now: datetime) -> None:
     row = conn.execute("SELECT status FROM payments WHERE id = ? AND method = 'cheque'", (payment_id,)).fetchone()
     if row is None:
-        raise Invalid(f"אין צ׳ק {payment_id}")
+        raise Invalid(_("אין צ׳ק {no}", no=payment_id))
     if row["status"] == "bounced":
-        raise Invalid("הצ׳ק כבר מסומן כחוזר")
+        raise Invalid(_("הצ׳ק כבר מסומן כחוזר"))
     conn.execute("UPDATE payments SET status = 'bounced' WHERE id = ?", (payment_id,))
     no = conn.execute(
         "SELECT no FROM receipts WHERE payment_id = ? AND voided_at IS NULL", (payment_id,)
@@ -359,9 +361,9 @@ def update_apartment(conn: sqlite3.Connection, apt_id: int, *, owner: str, occup
                      monthly_fee: int, default_method: str, opening: int) -> None:
     _apartment(conn, apt_id)
     if default_method not in ACCOUNT:
-        raise Invalid(f"אמצעי תשלום לא מוכר: {default_method}")
+        raise Invalid(_("אמצעי תשלום לא מוכר: {method}", method=default_method))
     if monthly_fee < 0:
-        raise Invalid("דמי ועד לא יכולים להיות שליליים")
+        raise Invalid(_("דמי ועד לא יכולים להיות שליליים"))
     conn.execute(
         "UPDATE apartments SET owner = ?, occupant = ?, phone = ?, monthly_fee = ?, default_method = ? WHERE id = ?",
         (owner.strip(), occupant.strip(), phone.strip(), monthly_fee, default_method, apt_id),
@@ -379,9 +381,9 @@ def update_contact(conn: sqlite3.Connection, apt_id: int, *, occupant: str, phon
     _apartment(conn, apt_id)
     occupant, phone = occupant.strip(), phone.strip()
     if len(occupant) > 60:
-        raise Invalid("השם ארוך מדי")
+        raise Invalid(_("השם ארוך מדי"))
     if not re.fullmatch(r"[0-9+\- ]{0,20}", phone):
-        raise Invalid("טלפון: ספרות בלבד")
+        raise Invalid(_("טלפון: ספרות בלבד"))
     conn.execute("UPDATE apartments SET occupant = ?, phone = ? WHERE id = ?", (occupant, phone, apt_id))
 
 
@@ -404,11 +406,11 @@ ACCOUNTS = {"bank": "חשבון הבנק", "treasurer": "קופת גזבר"}
 def add_expense(conn: sqlite3.Connection, *, day: date, vendor: str, category: str, amount: int,
                 account: str, note: str = "") -> int:
     if account not in ACCOUNTS:
-        raise Invalid(f"חשבון לא מוכר: {account}")
+        raise Invalid(_("חשבון לא מוכר: {account}", account=account))
     if amount <= 0:
-        raise Invalid("הסכום חייב להיות גדול מאפס")
+        raise Invalid(_("הסכום חייב להיות גדול מאפס"))
     if not category.strip():
-        raise Invalid("חסרה קטגוריה")
+        raise Invalid(_("חסרה קטגוריה"))
     return conn.execute(
         "INSERT INTO expenses (date, vendor, category, amount, account, note) VALUES (?, ?, ?, ?, ?, ?)",
         (day.isoformat(), vendor.strip(), category.strip(), amount, account, note.strip()),
@@ -419,12 +421,12 @@ def attach_file(conn: sqlite3.Connection, expense_id: int, name: str, content_ty
     """Reserves the key for a vendor receipt; the caller stores the bytes under it."""
     row = conn.execute("SELECT date FROM expenses WHERE id = ?", (expense_id,)).fetchone()
     if row is None:
-        raise Invalid(f"אין הוצאה {expense_id}")
+        raise Invalid(_("אין הוצאה {no}", no=expense_id))
     n = conn.execute("SELECT COUNT(*) FROM expense_files WHERE expense_id = ?", (expense_id,)).fetchone()[0] + 1
     extension = {"application/pdf": "pdf", "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp",
                  "image/heic": "heic"}.get(content_type)
     if extension is None:
-        raise Invalid("אפשר לצרף תמונה או PDF בלבד")
+        raise Invalid(_("אפשר לצרף תמונה או PDF בלבד"))
     key = f"expenses/{row['date'][:4]}/{expense_id}-{n}.{extension}"
     conn.execute("INSERT INTO expense_files (expense_id, s3_key, content_type, name) VALUES (?, ?, ?, ?)",
                  (expense_id, key, content_type, name))
@@ -434,7 +436,7 @@ def attach_file(conn: sqlite3.Connection, expense_id: int, name: str, content_ty
 def expense_file(conn: sqlite3.Connection, file_id: int) -> sqlite3.Row:
     row = conn.execute("SELECT * FROM expense_files WHERE id = ?", (file_id,)).fetchone()
     if row is None:
-        raise Invalid("הקובץ לא נמצא")
+        raise Invalid(_("הקובץ לא נמצא"))
     return row
 
 
@@ -455,15 +457,15 @@ def delete_expense(conn: sqlite3.Connection, expense_id: int) -> None:
 def add_recurring(conn: sqlite3.Connection, *, category: str, vendor: str, amount: int, account: str,
                   day: int, start_period: str, months: int | None, note: str = "") -> int:
     if account not in ACCOUNTS:
-        raise Invalid(f"חשבון לא מוכר: {account}")
+        raise Invalid(_("חשבון לא מוכר: {account}", account=account))
     if amount <= 0:
-        raise Invalid("הסכום חייב להיות גדול מאפס")
+        raise Invalid(_("הסכום חייב להיות גדול מאפס"))
     if not 1 <= day <= 31:
-        raise Invalid("יום בחודש צריך להיות בין 1 ל-31")
+        raise Invalid(_("יום בחודש צריך להיות בין 1 ל-31"))
     if months is not None and months <= 0:
-        raise Invalid("מספר החודשים צריך להיות חיובי, או ריק ללא הגבלה")
+        raise Invalid(_("מספר החודשים צריך להיות חיובי, או ריק ללא הגבלה"))
     if not category.strip():
-        raise Invalid("חסרה קטגוריה")
+        raise Invalid(_("חסרה קטגוריה"))
     return conn.execute(
         "INSERT INTO recurring (category, vendor, amount, account, day, start_period, months, note) "
         "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -513,11 +515,11 @@ def ensure_recurring(conn: sqlite3.Connection, today: date) -> None:
 def add_income(conn: sqlite3.Connection, *, day: date, description: str, amount: int, account: str,
                note: str = "") -> None:
     if account not in ACCOUNTS:
-        raise Invalid(f"חשבון לא מוכר: {account}")
+        raise Invalid(_("חשבון לא מוכר: {account}", account=account))
     if amount <= 0:
-        raise Invalid("הסכום חייב להיות גדול מאפס")
+        raise Invalid(_("הסכום חייב להיות גדול מאפס"))
     if not description.strip():
-        raise Invalid("חסר תיאור")
+        raise Invalid(_("חסר תיאור"))
     conn.execute("INSERT INTO incomes (date, description, amount, account, note) VALUES (?, ?, ?, ?, ?)",
                  (day.isoformat(), description.strip(), amount, account, note.strip()))
 
@@ -525,9 +527,9 @@ def add_income(conn: sqlite3.Connection, *, day: date, description: str, amount:
 def add_transfer(conn: sqlite3.Connection, *, day: date, from_account: str, amount: int,
                  cheque_no: str = "", note: str = "") -> None:
     if from_account not in ACCOUNTS:
-        raise Invalid(f"חשבון לא מוכר: {from_account}")
+        raise Invalid(_("חשבון לא מוכר: {account}", account=from_account))
     if amount <= 0:
-        raise Invalid("הסכום חייב להיות גדול מאפס")
+        raise Invalid(_("הסכום חייב להיות גדול מאפס"))
     to_account = "treasurer" if from_account == "bank" else "bank"
     conn.execute(
         "INSERT INTO transfers (date, from_account, to_account, amount, cheque_no, note) VALUES (?, ?, ?, ?, ?, ?)",

@@ -1,39 +1,39 @@
 {% extends "base.html" %}
 {% from "_ui.html" import icon %}
-{% block title %}משתמשים{% endblock %}
+{% block title %}{{ _("משתמשים") }}{% endblock %}
 {% block content %}
 <div class="page-head">
-  <div><p class="eyebrow">{{ users | length }} משתמשים</p><h1>משתמשים</h1></div>
+  <div><p class="eyebrow">{{ _("{n} משתמשים", n=users | length) }}</p><h1>{{ _("משתמשים") }}</h1></div>
 </div>
 
 {% if issued %}
 <section class="card stack" style="max-width: 640px">
-  <h2>הסיסמה של {{ issued.email }}</h2>
-  <p class="hint">חד-פעמית: מוצגת רק עכשיו ולא נשמרת. בכניסה הראשונה המערכת תבקש לבחור סיסמה חדשה.</p>
+  <h2>{{ _("הסיסמה של {email}", email=issued.email) }}</h2>
+  <p class="hint">{{ _("חד-פעמית: מוצגת רק עכשיו ולא נשמרת. בכניסה הראשונה המערכת תבקש לבחור סיסמה חדשה.") }}</p>
   <p class="num" dir="ltr" style="font-size: 1.3rem; font-weight: 600; text-align: center">{{ issued.password }}</p>
   <div class="row">
-    <a class="btn wa" href="https://wa.me/{{ issued.phone }}?text={{ issued.text | urlencode }}" target="_blank" rel="noopener">{{ icon("chat", "i-sm") }}שליחה בוואטסאפ</a>
-    <a class="btn" href="{{ issued.mailto }}">{{ icon("file", "i-sm") }}שליחה במייל</a>
+    <a class="btn wa" href="https://wa.me/{{ issued.phone }}?text={{ issued.text | urlencode }}" target="_blank" rel="noopener">{{ icon("chat", "i-sm") }}{{ _("שליחה בוואטסאפ") }}</a>
+    <a class="btn" href="{{ issued.mailto }}">{{ icon("file", "i-sm") }}{{ _("שליחה במייל") }}</a>
   </div>
 </section>
 {% endif %}
 {% if notice %}<div class="banner ok">{{ icon("check") }}{{ notice }}</div>{% endif %}
 
 <form method="post" action="/users" class="card stack" style="max-width: 640px">
-  <h2>משתמש חדש</h2>
-  <p class="hint">צפייה בלבד: רואה הכל ולא משנה דבר (למשל ועד או ביקורת). דייר: רואה רק את הדירה שלו, יכול לעדכן שם וטלפון ולראות את ההוצאות והסיכום השנתי של הבניין. גזבר: הכל, כולל המשתמשים.</p>
+  <h2>{{ _("משתמש חדש") }}</h2>
+  <p class="hint">{{ _("צפייה בלבד: רואה הכל ולא משנה דבר (למשל ועד או ביקורת). דייר: רואה רק את הדירה שלו, יכול לעדכן שם וטלפון ולראות את ההוצאות והסיכום השנתי של הבניין. גזבר: הכל, כולל המשתמשים.") }}</p>
   <div class="segmented" data-toggles>
-    <input type="radio" name="role" id="role-resident" value="resident" checked><label for="role-resident">דייר</label>
-    <input type="radio" name="role" id="role-viewer" value="viewer"><label for="role-viewer">צפייה בלבד</label>
-    <input type="radio" name="role" id="role-treasurer" value="treasurer"><label for="role-treasurer">גזבר</label>
+    <input type="radio" name="role" id="role-resident" value="resident" checked><label for="role-resident">{{ _("דייר") }}</label>
+    <input type="radio" name="role" id="role-viewer" value="viewer"><label for="role-viewer">{{ _("צפייה בלבד") }}</label>
+    <input type="radio" name="role" id="role-treasurer" value="treasurer"><label for="role-treasurer">{{ _("גזבר") }}</label>
   </div>
   <div class="fields">
-    <label class="field"><span>מייל (שם המשתמש)</span><input name="email" type="email" dir="ltr" required autocomplete="off"></label>
-    <label class="field" data-show-for="resident"><span>דירה</span>
+    <label class="field"><span>{{ _("מייל (שם המשתמש)") }}</span><input name="email" type="email" dir="ltr" required autocomplete="off"></label>
+    <label class="field" data-show-for="resident"><span>{{ _("דירה") }}</span>
       <select name="apt_id">{% for a in apartments %}<option value="{{ a.id }}">{{ a.id }}{% if a.occupant or a.owner %} · {{ a.occupant or a.owner }}{% endif %}</option>{% endfor %}</select>
     </label>
   </div>
-  <div class="form-actions"><button class="btn primary">{{ icon("plus") }}יצירה וסיסמה חד-פעמית</button></div>
+  <div class="form-actions"><button class="btn primary">{{ icon("plus") }}{{ _("יצירה וסיסמה חד-פעמית") }}</button></div>
 </form>
 
 {% if users %}
@@ -42,15 +42,15 @@
     {% for u in users %}
     <li>
       <span class="apt-no">{{ u.apt_id or icon("building", "i-sm") }}</span>
-      <div class="list-main"><b dir="ltr">{{ u.email }}</b><small>{{ ROLES_HE[u.role] }}{% if u.apt_id %} · דירה {{ u.apt_id }}{% endif %}</small></div>
+      <div class="list-main"><b dir="ltr">{{ u.email }}</b><small>{{ _(ROLES_HE[u.role]) }}{% if u.apt_id %} · {{ _("דירה {n}", n=u.apt_id) }}{% endif %}</small></div>
       <div class="list-end">
-        <form method="post" action="/users/reset" data-confirm="סיסמה חד-פעמית חדשה ל-{{ u.email }}?">
+        <form method="post" action="/users/reset" data-confirm="{{ _('סיסמה חד-פעמית חדשה ל-{email}?', email=u.email) }}">
           <input type="hidden" name="email" value="{{ u.email }}">
-          <button class="btn small">סיסמה חדשה</button>
+          <button class="btn small">{{ _("סיסמה חדשה") }}</button>
         </form>
-        <form method="post" action="/users/remove" data-confirm="להסיר את {{ u.email }} ולחסום את הכניסה?">
+        <form method="post" action="/users/remove" data-confirm="{{ _('להסיר את {email} ולחסום את הכניסה?', email=u.email) }}">
           <input type="hidden" name="email" value="{{ u.email }}">
-          <button class="btn small danger" aria-label="הסרה">{{ icon("x", "i-sm") }}</button>
+          <button class="btn small danger" aria-label="{{ _('הסרה') }}">{{ icon("x", "i-sm") }}</button>
         </form>
       </div>
     </li>

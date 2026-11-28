@@ -1,42 +1,42 @@
 {% extends "base.html" %}
 {% from "_ui.html" import icon, apt_name, status_chip, cell_data %}
-{% block title %}תשלומים {{ year }}{% endblock %}
+{% block title %}{{ _("תשלומים") }} {{ year }}{% endblock %}
 {% block content %}
 <div class="page-head">
   <div>
-    <p class="eyebrow">{{ shown | period_he }}</p>
-    <h1>תשלומי ועד</h1>
+    <p class="eyebrow">{{ shown | period }}</p>
+    <h1>{{ _("תשלומי ועד") }}</h1>
   </div>
 </div>
 
 <section class="stats">
   <div class="stat">
-    <span class="stat-label"><span class="dot"></span>התקבלו ב{{ shown | period_he }}</span>
+    <span class="stat-label"><span class="dot"></span>{{ _("התקבלו ב{month}", month=shown | period) }}</span>
     <span class="stat-value num">{{ received }}/{{ apartments | length }}</span>
-    <span class="stat-sub">{{ with_receipt }} מתוך {{ apartments | length }} כבר עם קבלה</span>
+    <span class="stat-sub">{{ _("{n} מתוך {total} כבר עם קבלה", n=with_receipt, total=apartments | length) }}</span>
     <div class="meter"><span style="width: {{ (100 * received / (apartments | length)) | round | int }}%"></span></div>
   </div>
   <div class="stat {{ 'owed' if missing_apts else 'ok' }}">
-    <span class="stat-label"><span class="dot"></span>{{ "טרם סומנו" if shown > current else "חסרים" }} ב{{ shown | period_he }}</span>
+    <span class="stat-label"><span class="dot"></span>{{ _("טרם סומנו ב{month}", month=shown | period) if shown > current else _("חסרים ב{month}", month=shown | period) }}</span>
     <span class="stat-value num">{{ missing_apts | length }}</span>
-    <span class="stat-sub">{% if missing_apts %}דירות {{ missing_apts | join(", ") }}{% else %}כולם מסומנים{% endif %}</span>
+    <span class="stat-sub">{% if missing_apts %}{{ _("דירות {list}", list=missing_apts | join(", ")) }}{% else %}{{ _("כולם מסומנים") }}{% endif %}</span>
   </div>
   <div class="stat held">
-    <span class="stat-label"><span class="dot"></span>{{ next_month | period_he }}</span>
+    <span class="stat-label"><span class="dot"></span>{{ next_month | period }}</span>
     <span class="stat-value num">{{ next_ready }}/{{ apartments | length }}</span>
-    <span class="stat-sub">{% if next_missing %}עוד לא סומנו: דירות {{ next_missing | join(", ") }}{% else %}כולם סומנו ✓{% endif %}</span>
+    <span class="stat-sub">{% if next_missing %}{{ _("עוד לא סומנו: דירות {list}", list=next_missing | join(", ")) }}{% else %}{{ _("כולם סומנו ✓") }}{% endif %}</span>
     <div class="meter"><span style="width: {{ (100 * next_ready / (apartments | length)) | round | int }}%"></span></div>
   </div>
 </section>
 
 <section class="card flush">
   <div class="card-head">
-    <div class="year-switch" aria-label="חודש">
-      <a href="/grid?month={{ prev_month }}" aria-label="{{ prev_month | period_he }}">{{ icon("prev") }}</a>
-      <span class="month-label">{{ shown | period_he }}</span>
-      <a href="/grid?month={{ next_month }}" aria-label="{{ next_month | period_he }}">{{ icon("next") }}</a>
+    <div class="year-switch" aria-label="{{ _('חודש') }}">
+      <a href="/grid?month={{ prev_month }}" aria-label="{{ prev_month | period }}">{{ icon("prev") }}</a>
+      <span class="month-label">{{ shown | period }}</span>
+      <a href="/grid?month={{ next_month }}" aria-label="{{ next_month | period }}">{{ icon("next") }}</a>
     </div>
-    {% if shown != current %}<a class="btn small" href="/grid">החודש</a>{% elif editor %}<span class="muted">לחיצה על דירה מסמנת מה התקבל</span>{% endif %}
+    {% if shown != current %}<a class="btn small" href="/grid">{{ _("החודש") }}</a>{% elif editor %}<span class="muted">{{ _("לחיצה על דירה מסמנת מה התקבל") }}</span>{% endif %}
   </div>
   <ul class="list cols" style="--rows: {{ rows }}; margin-top: 8px">
     {% for a in apartments %}
@@ -45,7 +45,7 @@
       <span class="apt-no">{{ a.id }}</span>
       <div class="list-main">
         <b>{{ apt_name(a) }}</b>
-        <small>{{ METHOD_SHORT[a.default_method] }} · ₪{{ a.monthly_fee | money }}</small>
+        <small>{{ _(METHOD_SHORT[a.default_method]) }} · ₪{{ a.monthly_fee | money }}</small>
       </div>
       <div class="list-end">{{ status_chip(c) }}</div>
     </li>
@@ -55,8 +55,8 @@
 
 <section class="card flush">
   <div class="card-head">
-    <h2>כל השנה</h2>
-    <div class="year-switch" aria-label="שנה">
+    <h2>{{ _("כל השנה") }}</h2>
+    <div class="year-switch" aria-label="{{ _('שנה') }}">
       <a href="/grid?month={{ shown }}&year={{ year - 1 }}" aria-label="{{ year - 1 }}">{{ icon("prev") }}</a>
       <span>{{ year }}</span>
       <a href="/grid?month={{ shown }}&year={{ year + 1 }}" aria-label="{{ year + 1 }}">{{ icon("next") }}</a>
@@ -66,9 +66,9 @@
     <table class="matrix">
       <thead>
         <tr>
-          <th class="who">דירה</th>
-          {% for p in periods %}<th class="{{ 'now' if p == current }} {{ 'shown' if p == shown and p != current }}"><a href="/grid?month={{ p }}&year={{ year }}">{{ MONTHS_HE[loop.index0][:3] }}</a></th>{% endfor %}
-          <th class="bal">יתרה</th>
+          <th class="who">{{ _("דירה") }}</th>
+          {% for p in periods %}<th class="{{ 'now' if p == current }} {{ 'shown' if p == shown and p != current }}"><a href="/grid?month={{ p }}&year={{ year }}">{{ _(MONTHS_HE[loop.index0])[:3] }}</a></th>{% endfor %}
+          <th class="bal">{{ _("יתרה") }}</th>
         </tr>
       </thead>
       <tbody>
@@ -79,7 +79,7 @@
             {% set c = cells.get((a.id, p)) %}
             <td class="{{ 'now' if p == current }}">
               <button type="button" class="dot-cell {{ c.status if c and c.status else 'none' }}" {{ cell_data(a, p, c) }}
-                      title="{{ c.covers if c and c.covers else p | period_he }}{% if c and c.method %} · {{ METHOD_HE[c.method] }}{% endif %}">
+                      title="{{ c.covers[0] | periods(c.covers[1]) if c and c.covers else p | period }}{% if c and c.method %} · {{ _(METHOD_HE[c.method]) }}{% endif %}">
                 {%- if c and c.method and c.status in ("paid", "received", "partial") %}{{ icon("m-" ~ c.method, "i-sm") }}
                 {%- elif c and c.status == "missing" %}{{ icon("x" if c.bounced else "alert", "i-sm") }}{% endif -%}
               </button>
@@ -93,14 +93,14 @@
     </table>
   </div>
   <div class="legend">
-    <span><i style="background: var(--paid-soft)"></i>קבלה הופקה</span>
-    <span><i style="background: var(--held-soft)"></i>התקבל, לטיפול</span>
-    <span><i style="background: var(--owed-soft)"></i>חסר</span>
-    <span>{{ icon("m-cheque", "i-sm") }}צ׳ק</span>
-    <span>{{ icon("m-transfer", "i-sm") }}העברה</span>
-    <span>{{ icon("m-cash", "i-sm") }}מזומן</span>
-    <span>{{ icon("m-bit", "i-sm") }}ביט</span>
-    <span>{{ icon("m-offset", "i-sm") }}קיזוז</span>
+    <span><i style="background: var(--paid-soft)"></i>{{ _("קבלה הופקה") }}</span>
+    <span><i style="background: var(--held-soft)"></i>{{ _("התקבל, לטיפול") }}</span>
+    <span><i style="background: var(--owed-soft)"></i>{{ _("חסר") }}</span>
+    <span>{{ icon("m-cheque", "i-sm") }}{{ _("צ׳ק") }}</span>
+    <span>{{ icon("m-transfer", "i-sm") }}{{ _("העברה") }}</span>
+    <span>{{ icon("m-cash", "i-sm") }}{{ _("מזומן") }}</span>
+    <span>{{ icon("m-bit", "i-sm") }}{{ _("ביט") }}</span>
+    <span>{{ icon("m-offset", "i-sm") }}{{ _("קיזוז") }}</span>
   </div>
 </section>
 
@@ -110,13 +110,13 @@
       <p class="eyebrow" data-f="when"></p>
       <h2 id="sheet-name" data-f="name"></h2>
     </div>
-    <form method="dialog"><button class="icon-btn" aria-label="סגירה">{{ icon("x") }}</button></form>
+    <form method="dialog"><button class="icon-btn" aria-label="{{ _('סגירה') }}">{{ icon("x") }}</button></form>
   </div>
 
   <section data-pane="empty" class="stack">
-    <p class="banner err" data-show-if="bounced">{{ icon("x") }}הצ׳ק הקודם לחודש הזה חזר.</p>
+    <p class="banner err" data-show-if="bounced">{{ icon("x") }}{{ _("הצ׳ק הקודם לחודש הזה חזר.") }}</p>
     {% if editor %}
-    <span class="field-label">עבור</span>
+    <span class="field-label">{{ _("עבור") }}</span>
     <div class="segmented">
       <input type="radio" name="first" id="span-prev" data-first="prev" form="mark">
       <label for="span-prev" data-f="pair-prev"></label>
@@ -125,45 +125,45 @@
       <input type="radio" name="first" id="span-next" data-first="next" form="mark">
       <label for="span-next" data-f="pair-next"></label>
     </div>
-    <span class="field-label">מה התקבל?</span>
+    <span class="field-label">{{ _("מה התקבל?") }}</span>
     <form id="mark" method="post" action="/marks" class="method-pick">
       <input type="hidden" name="apt_id"><input type="hidden" name="period"><input type="hidden" name="back">
       {% for key, label in METHOD_SHORT.items() %}
-        <button name="method" value="{{ key }}" class="method-btn">{{ icon("m-" ~ key) }}<span>{{ label }}</span></button>
+        <button name="method" value="{{ key }}" class="method-btn">{{ icon("m-" ~ key) }}<span>{{ _(label) }}</span></button>
       {% endfor %}
     </form>
-    <a class="hint" data-href="/payments/new?apt={apt}&period={period}">רישום מפורט: סכום אחר, תאריך, הערה</a>
+    <a class="hint" data-href="/payments/new?apt={apt}&period={period}">{{ _("רישום מפורט: סכום אחר, תאריך, הערה") }}</a>
     {% else %}
-    <p class="hint">לא סומן תשלום.</p>
+    <p class="hint">{{ _("לא סומן תשלום.") }}</p>
     {% endif %}
   </section>
 
   <section data-pane="received" class="stack">
-    <p class="row"><span class="chip held" data-f="method-he"></span>התקבל, טרם הופקה קבלה</p>
+    <p class="row"><span class="chip held" data-f="method-he"></span>{{ _("התקבל, טרם הופקה קבלה") }}</p>
     {% if editor %}
     <form method="post" data-action="/payments/{payment}/cheque" class="inline-add" data-show-if="cheque">
       <input type="hidden" name="back">
-      <input name="cheque_no" inputmode="numeric" placeholder="מספר צ׳ק" aria-label="מספר צ׳ק" required>
-      <button class="btn">הוסף</button>
+      <input name="cheque_no" inputmode="numeric" placeholder="{{ _('מספר צ׳ק') }}" aria-label="{{ _('מספר צ׳ק') }}" required>
+      <button class="btn">{{ _("הוסף") }}</button>
     </form>
     <div class="row">
       <form method="post" data-action="/payments/{payment}/clear">
         <input type="hidden" name="back">
-        <button class="btn primary" data-needs-cheque>{{ icon("receipt", "i-sm") }}הפקת קבלה</button>
+        <button class="btn primary" data-needs-cheque>{{ icon("receipt", "i-sm") }}{{ _("הפקת קבלה") }}</button>
       </form>
       <form method="post" data-action="/payments/{payment}/unmark">
         <input type="hidden" name="back">
-        <button class="btn">ביטול הסימון</button>
+        <button class="btn">{{ _("ביטול הסימון") }}</button>
       </form>
     </div>
-    <p class="hint" data-show-if="no-cheque-no">קבלה לצ׳ק מופקת אחרי שמוסיפים את מספרו.</p>
+    <p class="hint" data-show-if="no-cheque-no">{{ _("קבלה לצ׳ק מופקת אחרי שמוסיפים את מספרו.") }}</p>
     {% endif %}
   </section>
 
   <section data-pane="paid" class="stack">
-    <p class="row"><span class="chip paid" data-f="method-he"></span>שולם</p>
-    <a class="btn" data-href="/receipts/{receipt}" data-show-if="receipt">{{ icon("receipt", "i-sm") }}{{ "לקבלה ולשליחה" if editor else "לקבלה" }}</a>
-    <p class="hint" data-show-if="manual">קבלה ידנית (מהפנקס).</p>
+    <p class="row"><span class="chip paid" data-f="method-he"></span>{{ _("שולם") }}</p>
+    <a class="btn" data-href="/receipts/{receipt}" data-show-if="receipt">{{ icon("receipt", "i-sm") }}{{ _("לקבלה ולשליחה") if editor else _("לקבלה") }}</a>
+    <p class="hint" data-show-if="manual">{{ _("קבלה ידנית (מהפנקס).") }}</p>
   </section>
 </dialog>
 {% endblock %}

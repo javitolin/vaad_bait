@@ -10,6 +10,7 @@ import secrets
 import sqlite3
 from datetime import datetime
 
+from i18n import _
 from ledger import Invalid
 from store import seal, unseal
 
@@ -63,7 +64,7 @@ def new_tid() -> str:
 
 def add_tenant(conn: sqlite3.Connection, tid: str, name: str, wrapped: bytes, now: datetime) -> None:
     if not name.strip():
-        raise Invalid("חסר שם בניין")
+        raise Invalid(_("חסר שם בניין"))
     conn.execute("INSERT INTO tenants (id, name, wrapped_key, created_at) VALUES (?, ?, ?, ?)",
                  (tid, name.strip(), wrapped, now.isoformat(timespec="seconds")))
 
@@ -82,7 +83,7 @@ def members(conn: sqlite3.Connection, tid: str) -> list[sqlite3.Row]:
 def member(conn: sqlite3.Connection, tid: str, email: str) -> sqlite3.Row:
     row = conn.execute("SELECT * FROM members WHERE tid = ? AND email = ?", (tid, email.strip())).fetchone()
     if row is None:
-        raise Invalid(f"אין משתמש {email}")
+        raise Invalid(_("אין משתמש {email}", email=email))
     return row
 
 
@@ -94,15 +95,15 @@ def elsewhere(conn: sqlite3.Connection, tid: str, email: str) -> bool:
 def add_member(conn: sqlite3.Connection, tid: str, email: str, role: str, apt_id: int | None, now: datetime) -> str:
     email = email.strip().lower()
     if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email) or len(email) > 254:
-        raise Invalid(f"כתובת מייל לא תקינה: {email}")
+        raise Invalid(_("כתובת מייל לא תקינה: {email}", email=email))
     if role not in ROLES_HE:
-        raise Invalid(f"תפקיד לא מוכר: {role}")
+        raise Invalid(_("תפקיד לא מוכר: {role}", role=role))
     if role != RESIDENT:
         apt_id = None
     elif apt_id is None:
-        raise Invalid("לדייר צריך לבחור דירה")
+        raise Invalid(_("לדייר צריך לבחור דירה"))
     if conn.execute("SELECT 1 FROM members WHERE tid = ? AND email = ?", (tid, email)).fetchone():
-        raise Invalid(f"{email} כבר קיים. לסיסמה חדשה: \"סיסמה חדשה\" ברשימה.")
+        raise Invalid(_("{email} כבר קיים. לסיסמה חדשה: \"סיסמה חדשה\" ברשימה.", email=email))
     conn.execute("INSERT INTO members (email, tid, role, apt_id, created_at) VALUES (?, ?, ?, ?, ?)",
                  (email, tid, role, apt_id, now.isoformat(timespec="seconds")))
     return email

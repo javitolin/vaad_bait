@@ -155,7 +155,7 @@ function openSheet(cell) {
   };
   const fill = (template) => template.replace(/\{(\w+)\}/g, (_, key) => encodeURIComponent(d[key] ?? ""));
   const text = {
-    when: `דירה ${d.apt} · ${d.covers || d.when}`, name: d.name, "method-he": d.methodHe,
+    when: `${d.aptLabel} · ${d.covers || d.when}`, name: d.name, "method-he": d.methodHe,
     month: d.when, "pair-prev": d.pairPrev, "pair-next": d.pairNext,
   };
   sheet.querySelectorAll("[data-f]").forEach((el) => (el.textContent = text[el.dataset.f] ?? ""));

@@ -1,8 +1,8 @@
 # Multi-tenant plan
 
 Goal: let other buildings use the app, each with its own treasurer, guests and
-books, on the same deployment. **Phase 1 is live** (since 2026-11-28); phases
-2-4 are not started.
+books, on the same deployment. **Phase 1 is live** (since 2026-11-28); phase 3
+is built for the pages only; phases 2 and 4 are not started.
 
 ## Shipping phase 1 (one time, done 2026-11-28)
 
@@ -55,7 +55,7 @@ Rejected:
 | Users | the treasurer's users page creates the Cognito login and shows a one-time password to send by WhatsApp or email | same page, writing `members` rows; a new building's first treasurer comes from signup. No SES needed while invites go out from the treasurer's own phone. |
 | Domain | one host | stay on one host and pick the building from the session. A subdomain per building needs a wildcard cert and wildcard DNS, and Cognito callback URLs cannot be wildcards. |
 | Migrations | run when a database is opened | same, plus `scripts/migrate_all.py` to run them across every building under watch. |
-| Languages | Hebrew only, strings inline in templates, Python and PDFs | Hebrew, English, Russian. Strings move to one catalogue per language (stdlib `gettext`). `dir` follows the language (RTL for Hebrew, LTR otherwise); the CSS already uses logical properties (`margin-inline-start`) in most places. The UI language is per user; receipts, statements and WhatsApp texts follow a per-building setting, since residents receive them. Rubik covers Latin and Cyrillic, so the PDFs keep one font. |
+| Languages | Hebrew only, strings inline in templates, Python and PDFs | Hebrew, English, Russian. **Pages done:** `_()` with the Hebrew text as the key and one JSON catalogue per language (`app/locales/`; JSON instead of `gettext` .po/.mo, which needs a compile step), `dir` follows the language, chosen per browser in the footer. **Not done:** receipts, statements, WhatsApp texts and invites are still Hebrew only; they would follow a per-building setting, since residents receive them. Rubik covers Latin and Cyrillic, so the PDFs can keep one font. |
 
 ## Isolation rules (required)
 
@@ -107,7 +107,8 @@ phones, amounts or anything else from a building's data.
    super-admin page: the building list with counts.
 2. **Self-serve.** Signup, a setup wizard (name, address, number of apartments,
    fee, start month), treasurers invite their own guests.
-3. **Languages.** Move the strings to catalogues, then English and Russian.
+3. **Languages.** Pages in English and Russian: done. Left: a per-building language
+   for receipts, PDFs and the texts sent to residents.
 4. **Running it as a service.** Terms and a privacy policy (the service would
    hold residents' names, phones and debts for other buildings, so Israeli
    privacy law applies), export and delete for a building, the full

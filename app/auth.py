@@ -6,6 +6,7 @@ rendered by this app, so the HMAC-signed session cookie is checked here.
 import base64
 import hashlib
 import hmac
+import html
 import json
 import os
 import secrets
@@ -20,6 +21,8 @@ import boto3
 import jwt
 from starlette.responses import HTMLResponse, RedirectResponse
 
+import i18n
+from i18n import _
 from ledger import Invalid
 
 COGNITO_DOMAIN = os.environ.get("COGNITO_DOMAIN", "")
@@ -86,9 +89,9 @@ def _set(response, name: str, value: str, max_age: int) -> None:
 
 def _error(code: int, message: str) -> HTMLResponse:
     return HTMLResponse(
-        f"<!doctype html><meta charset=utf-8><title>בעיה בכניסה</title>"
-        f"<body dir=rtl style='font-family:system-ui;padding:2rem'>"
-        f"<h1>בעיה בכניסה</h1><p>{message}</p><p><a href='/auth/login'>לנסות שוב</a></p>",
+        f"<!doctype html><meta charset=utf-8><title>{_('בעיה בכניסה')}</title>"
+        f"<body dir={'rtl' if i18n.current.get() == 'he' else 'ltr'} style='font-family:system-ui;padding:2rem'>"
+        f"<h1>{_('בעיה בכניסה')}</h1><p>{html.escape(message)}</p><p><a href='/auth/login'>{_('לנסות שוב')}</a></p>",
         status_code=code,
         headers={"cache-control": "no-store"},
     )
@@ -121,11 +124,11 @@ def callback(query: dict, cookies: dict):
     if "error" in query:
         return _error(400, f"Cognito: {query.get('error_description', query['error'])}")
     if not query.get("code"):
-        return _error(400, "לא התקבל קוד כניסה.")
+        return _error(400, _("לא התקבל קוד כניסה."))
     if not cookies.get("state") or not secrets.compare_digest(cookies["state"], query.get("state", "")):
-        return _error(400, "הכניסה לא הושלמה בדפדפן הזה.")
+        return _error(400, _("הכניסה לא הושלמה בדפדפן הזה."))
     if not cookies.get("pkce"):
-        return _error(400, "הכניסה לקחה יותר מדי זמן. התחל מחדש.")
+        return _error(400, _("הכניסה לקחה יותר מדי זמן. התחל מחדש."))
 
     body = urllib.parse.urlencode({
         "grant_type": "authorization_code",
@@ -206,7 +209,7 @@ def _is_superadmin(idp, email: str) -> bool:
 
 def _refuse_superadmin(idp, email: str) -> None:
     if _is_superadmin(idp, email):
-        raise Invalid(f"את הכניסה של {email} מנהלים מהטרמינל.")
+        raise Invalid(_("את הכניסה של {email} מנהלים מהטרמינל.", email=email))
 
 
 def _just_made(idp, email: str) -> bool:

@@ -2,7 +2,8 @@
 
 A ועד בית (building committee) app: monthly dues per apartment, cheques and
 transfers, numbered PDF receipts sent on WhatsApp, expenses, the bank and
-treasurer accounts, and yearly reports. Hebrew, RTL, mobile-first. Several
+treasurer accounts, and yearly reports. Hebrew (RTL) first, the interface also in
+English and Russian, mobile-first. Several
 buildings on one deployment, each with its own encrypted data, treasurers,
 viewers and residents. Live at https://vaad.asadodevculture.com, about $1/month.
 
@@ -40,6 +41,7 @@ app/            the whole web app (deployed as the Lambda zip)
   control.py    the service-wide database: buildings, members, wrapped building keys
   store.py      SQLite-file-in-S3 store, encrypted per building (or a local dir without BUCKET)
   auth.py       Cognito PKCE + HMAC session cookie (ported from aws_gallery)
+  i18n.py       interface languages: _() and the language cookie; translations in locales/{en,ru}.json
   pdf.py        receipts, apartment statements, yearly summary (fpdf2, Hebrew)
   templates/    Jinja; _ui.html holds macros (icon, status chip, cell data)
   static/       app.css, app.js, fonts/ (Rubik: TTF for PDFs, WOFF2 for UI)
@@ -122,6 +124,16 @@ S3 bucket (private, versioned, SSE-S3, Block Public Access on; name in terraform
 - **Admin page** (`/admin`, superadmin): buildings with member counts and
   storage from the bucket listing (no building's data is opened), and a form
   to create a building with its first treasurer.
+- **Languages**: pages are Hebrew, English or Russian, picked per browser in the
+  page footer (cookie `vaad_lang`, Hebrew by default; not guessed from the browser,
+  since many Hebrew speakers run English phones). The Hebrew text is the key: wrap
+  every text a page shows in `_()` (templates and Python alike, `{name}` placeholders,
+  `_("דירה {n}", n=3)`) and add it to both `locales/*.json`. `tests/test_i18n.py`
+  fails on Hebrew left outside `_()` in templates, on missing or unused entries and on
+  mismatched placeholders. Receipts, PDFs, WhatsApp texts and the new-user invite
+  stay Hebrew: residents receive them. So `ledger.period_he` and `METHOD_HE` stay
+  Hebrew for PDFs, and pages use the `period`/`periods` filters and `_(METHOD_HE[m])`.
+  `dir` follows the language: use logical CSS (`inline-start`), not left/right.
 - A redirect back to the same URL triggers `location.reload()` so the scroll
   position is kept.
 - `refresh()` in main.py creates missing dues charges and due recurring
@@ -223,7 +235,8 @@ summary, debt reminders, settings, Excel import.
 Roles (treasurer, viewer, resident), the users page, multi-tenant phase 1
 (buildings, encryption, switcher, admin page) and nightly locked backups: live
 since 2026-11-28.
-Phases 2-4 in `MULTI_TENANT.md` (signup, languages, billing...): not started.
+The interface in English and Russian (phase 3, pages only): built 2026-11-28, not
+shipped yet. Phases 2 and 4 in `MULTI_TENANT.md` (signup, billing...): not started.
 
 Not done, only if asked: bank CSV import (needs online bank access). Rejected: cheque photos, a monthly report, a "real" database (the user
 chose SQLite in S3 over Aurora DSQL/RDS).

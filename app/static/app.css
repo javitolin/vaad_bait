@@ -97,16 +97,23 @@ small, .muted { color: var(--muted); }
 .nav { display: flex; gap: 4px; }
 .nav a {
   display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 10px;
-  color: var(--text-2); font-weight: 500;
+  color: var(--text-2); font-weight: 500; white-space: nowrap;
 }
 .nav a:hover { background: var(--surface-2); color: var(--text); }
 .nav a[aria-current="page"] { background: var(--brand-soft); color: var(--brand-strong); }
 .building-pick select { width: auto; padding: 6px 10px; font-size: 0.85rem; }
+.lang-pick { display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 32px; color: var(--muted); }
+.lang-pick select { width: auto; padding: 4px 8px; font-size: 0.85rem; }
 .topbar .logout { margin-inline-start: auto; color: var(--muted); display: flex; padding: 8px; border-radius: 10px; }
 .topbar .logout:hover { background: var(--surface-2); color: var(--text); }
 
 main { max-width: 1120px; margin: 0 auto; padding: 24px 16px 48px; }
 .narrow-only { display: none !important; }
+/* English and Russian labels are longer: below this width the rarer pages move under "More". */
+@media (max-width: 1200px) {
+  [dir="ltr"] .nav .wide-only { display: none !important; }
+  [dir="ltr"] .nav .narrow-only { display: flex !important; }
+}
 
 @media (max-width: 760px) {
   /* backdrop-filter would make the topbar the containing block of the fixed tab bar. */
@@ -118,7 +125,7 @@ main { max-width: 1120px; margin: 0 auto; padding: 24px 16px 48px; }
     backdrop-filter: saturate(1.4) blur(12px);
     border-top: 1px solid var(--border);
   }
-  .nav a { flex-direction: column; gap: 2px; padding: 6px 4px; font-size: 0.7rem; flex: 1; text-align: center; }
+  .nav a { flex-direction: column; gap: 2px; padding: 6px 4px; font-size: 0.7rem; flex: 1; text-align: center; white-space: normal; }
   .nav .wide-only { display: none !important; }
   .nav .narrow-only { display: flex !important; }
   .nav a[aria-current="page"] { background: none; color: var(--brand); }
@@ -208,7 +215,7 @@ input:focus, select:focus, textarea:focus {
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--brand) 16%, transparent);
 }
 textarea { resize: vertical; min-height: 96px; line-height: 1.5; }
-input[dir="ltr"] { text-align: right; }
+[dir="rtl"] input[dir="ltr"] { text-align: right; }
 .money-input { position: relative; }
 .money-input input { padding-inline-start: 38px; font-size: 1.5rem; font-weight: 600; padding-block: 12px; }
 .money-input::before {
