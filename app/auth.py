@@ -30,6 +30,13 @@ ISSUER = f"https://cognito-idp.{REGION}.amazonaws.com/{USER_POOL_ID}"
 REDIRECT_URI = f"{SITE_URL}/auth/callback"
 SESSION_COOKIE = "vaad_user"
 
+# Members of this Cognito group may change data; everyone else signs in read-only.
+TREASURER = "treasurer"
+VIEWER = "viewer"
+# Disabling a guest in Cognito does not end a session already issued, so a
+# guest's session is short to bound how long it outlives the revocation.
+VIEWER_TTL = 86400
+
 _jwks_client = None
 _hmac_key = None
 
@@ -43,24 +50,25 @@ def _secret() -> bytes:
     return _hmac_key
 
 
-def sign_session(email: str, expires: int, key: bytes | None = None) -> str:
-    payload = f"{email}|{expires}"
+def sign_session(email: str, role: str, expires: int, key: bytes | None = None) -> str:
+    payload = f"{email}|{role}|{expires}"
     digest = hmac.new(key or _secret(), payload.encode(), hashlib.sha256).hexdigest()
     return f"{payload}|{digest}"
 
 
-def session_user(cookie: str | None, key: bytes | None = None) -> str | None:
-    """The signed-in email, or None for a missing, forged or expired cookie."""
+def session_user(cookie: str | None, key: bytes | None = None) -> tuple[str, str] | None:
+    """(email, role) of the signed-in user, or None for a missing, forged or expired cookie."""
     if not cookie:
         return None
     payload, _, digest = cookie.rpartition("|")
-    email, _, expires = payload.rpartition("|")
+    rest, _, expires = payload.rpartition("|")
+    email, _, role = rest.rpartition("|")
     expected = hmac.new(key or _secret(), payload.encode(), hashlib.sha256).hexdigest()
-    if not email or not hmac.compare_digest(digest, expected):
+    if not email or role not in (TREASURER, VIEWER) or not hmac.compare_digest(digest, expected):
         return None
     if not expires.isdigit() or int(expires) < time.time():
         return None
-    return email
+    return email, role
 
 
 def _jwks() -> jwt.PyJWKClient:
@@ -147,13 +155,15 @@ def callback(query: dict, cookies: dict):
     except jwt.PyJWTError as exc:
         return _error(401, f"Token rejected: {exc}")
 
-    expires = int(time.time()) + SESSION_TTL
+    role = TREASURER if TREASURER in claims.get("cognito:groups", []) else VIEWER
+    ttl = SESSION_TTL if role == TREASURER else VIEWER_TTL
+    expires = int(time.time()) + ttl
     email = claims.get("email") or claims.get("cognito:username") or "unknown"
     next_path = urllib.parse.unquote(cookies.get("next", "/"))
     if not next_path.startswith("/") or next_path.startswith("//"):
         next_path = "/"
     response = RedirectResponse(next_path, 302, headers={"cache-control": "no-store"})
-    _set(response, SESSION_COOKIE, sign_session(email, expires), SESSION_TTL)
+    _set(response, SESSION_COOKIE, sign_session(email, role, expires), ttl)
     for stale in ("pkce", "state", "next"):
         _set(response, stale, "", 0)
     return response

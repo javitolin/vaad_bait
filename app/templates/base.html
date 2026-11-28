@@ -40,7 +40,7 @@
 </svg>
 
 <header class="topbar">
-  <a class="brand" href="/grid"><span class="brand-mark">{{ icon("building") }}</span>ועד הבית</a>
+  <a class="brand" href="/grid"><span class="brand-mark">{{ icon("building") }}</span>ועד הבית{% if not editor %}<span class="chip">צפייה בלבד</span>{% endif %}</a>
   <nav class="nav" aria-label="ניווט">
     <a href="/grid" {{ 'aria-current=page' if path.startswith(('/grid', '/payments')) }}>{{ icon("home") }}תשלומים</a>
     <a href="/todo" {{ 'aria-current=page' if path.startswith('/todo') }}>{{ icon("inbox") }}לטיפול</a>
@@ -48,7 +48,7 @@
     <a href="/accounts" {{ 'aria-current=page' if path.startswith('/accounts') }}>{{ icon("m-cash") }}קופה</a>
     <a href="/receipts" class="wide-only" {{ 'aria-current=page' if path.startswith('/receipts') }}>{{ icon("receipt") }}קבלות</a>
     <a href="/apartments" class="wide-only" {{ 'aria-current=page' if path.startswith('/apartments') }}>{{ icon("building") }}דירות</a>
-    <a href="/settings" class="wide-only" {{ 'aria-current=page' if path.startswith('/settings') }}>{{ icon("settings") }}הגדרות</a>
+    {% if editor %}<a href="/settings" class="wide-only" {{ 'aria-current=page' if path.startswith('/settings') }}>{{ icon("settings") }}הגדרות</a>{% endif %}
     <a href="/more" class="narrow-only" {{ 'aria-current=page' if path.startswith(('/more', '/receipts', '/apartments', '/settings')) }}>{{ icon("settings") }}עוד</a>
   </nav>
   <a class="logout" href="/auth/logout" title="יציאה" aria-label="יציאה">{{ icon("logout") }}</a>

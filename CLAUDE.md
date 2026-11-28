@@ -51,7 +51,9 @@ tests/          stdlib unittest: `make test`
 ```
 vaad.asadodevculture.com -> CloudFront (ACM cert) -> Lambda function URL (OAC, AWS_IAM)
   /auth/*  Cognito managed login (passkeys + password), PKCE, HMAC cookie `vaad_user`
-  else     session checked in middleware; DEV_USER bypass only locally (refused on Lambda)
+           = email|role|expires; role = treasurer if in Cognito group `treasurer`, else viewer
+  else     session checked in middleware; a viewer's POST gets 403 there (the only write gate);
+           DEV_USER bypass only locally (refused on Lambda), DEV_ROLE=viewer to see the guest view
 S3 bucket (private, versioned, SSE-S3, Block Public Access on; name in terraform.tfvars)
   db/vaad.sqlite            the whole database
   receipts/<year>/<no>.pdf  rendered on first open or print, then kept; voiding writes <no>-void.pdf
@@ -70,6 +72,11 @@ S3 bucket (private, versioned, SSE-S3, Block Public Access on; name in terraform
   are shrunk in the browser (Lambda payload limit is 6 MB). The body is built
   with `new FormData(form, event.submitter)` before buttons are disabled, so a
   clicked button's `name=value` (the grid's payment method) is sent.
+- **Guests** (viewer role): read-only, see everything except Settings, no
+  WhatsApp sending. Templates hide controls with `{% if editor %}` (set by
+  `render()`); data forms use `<fieldset disabled>`. Viewer sessions last 1 day
+  so a disabled guest drops off fast. GET pages that write derived data
+  (`refresh()`, first-open receipt PDF, summary PDF) still run for viewers.
 - A redirect back to the same URL triggers `location.reload()` so the scroll
   position is kept.
 - `refresh()` in main.py creates missing dues charges and due recurring
@@ -146,7 +153,9 @@ make test       # unittest suite
 make layers     # rebuild layers/deps.zip after changing requirements.txt
 make apply      # deploy infra + app code (terraform apply)
 make backup     # download the live database into backups/
-make add-user EMAIL=...   # Cognito user; prints a temporary password
+make add-user EMAIL=... [ROLE=treasurer]  # Cognito user, read-only by default; prints a temporary password
+make set-role EMAIL=... ROLE=treasurer|viewer  # applies at next sign-in
+make disable-user EMAIL=...
 ```
 
 ## Status and open ideas
@@ -155,6 +164,9 @@ Done: marking months, לטיפול processing (cheque numbers inline, deposit,
 send receipts), receipts (plus a cut-out print sheet, 6 per A4), statements, expenses with vendor files, recurring
 expenses, other income/offsets, transfers, bank reconciliation, yearly
 summary, debt reminders, settings, Excel import.
+
+Read-only guest logins: done (see Architecture). Multi-tenant (SaaS): plan only,
+in `MULTI_TENANT.md`.
 
 Not done, only if asked: bank CSV import (needs online bank access), resident
 logins. Rejected: cheque photos, a monthly report, a "real" database (the user

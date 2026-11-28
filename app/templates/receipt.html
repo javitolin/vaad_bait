@@ -42,21 +42,23 @@
 
   <aside class="side">
     <div class="card stack">
+      {% if editor %}
       <button type="button" class="btn wa lg block" data-share
               data-pdf="/receipts/{{ r.no }}/pdf" data-name="receipt-{{ r.no }}.pdf"
               data-text="{{ text }}" data-phone="{{ phone }}" {{ "disabled" if not phone }}
               title="{{ '' if phone else 'אין טלפון לדירה — אפשר להוסיף בעמוד הדירות' }}">{{ icon("chat") }}שליחה בוואטסאפ</button>
+      {% endif %}
       <a class="btn block" href="/receipts/{{ r.no }}/pdf" target="_blank">{{ icon("print") }}הדפסה / PDF</a>
       <p class="hint">העותק השמור: <bdi dir="ltr" class="location">{{ location }}</bdi></p>
-      {% if phone %}
+      {% if editor and phone %}
         <p class="hint">ישלח לטלפון של דירה {{ r.apt_id }}{% if r.name %} ({{ r.name }}){% endif %}. בטלפון נפתח חלון שיתוף — בחר וואטסאפ.</p>
-      {% else %}
+      {% elif editor %}
         <p class="hint">אין טלפון לדירה {{ r.apt_id }}. <a href="/apartments#apt-{{ r.apt_id }}">הוספה</a></p>
       {% endif %}
     </div>
     {% if r.voided_at %}
       <div class="banner err">{{ icon("alert") }}בוטלה {{ r.voided_at | date_he }}: {{ r.void_reason }}</div>
-    {% else %}
+    {% elif editor %}
       <details class="card danger-zone">
         <summary>ביטול הקבלה</summary>
         <form method="post" action="/receipts/{{ r.no }}/void" class="stack" data-confirm="לבטל את קבלה {{ r.no }}? המספר לא יחזור לשימוש.">

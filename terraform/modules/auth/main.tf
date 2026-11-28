@@ -53,6 +53,13 @@ resource "aws_cognito_user_pool" "vaad" {
   }
 }
 
+# The app reads this group from the ID token: members can change data, every
+# other user signs in read-only. Membership is set with `make set-role`.
+resource "aws_cognito_user_group" "treasurer" {
+  name         = "treasurer"
+  user_pool_id = aws_cognito_user_pool.vaad.id
+}
+
 resource "aws_cognito_user_pool_domain" "vaad" {
   domain                = var.cognito_domain_prefix
   user_pool_id          = aws_cognito_user_pool.vaad.id

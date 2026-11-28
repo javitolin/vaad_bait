@@ -6,7 +6,7 @@
   <div><p class="eyebrow">{{ held | length }} פריטים</p><h1>לטיפול</h1></div>
 </div>
 
-{% if due %}
+{% if due and editor %}
 <form method="post" action="/deposit-due" class="banner warn" data-confirm="להפקיד {{ due }} צ׳קים ולהפיק קבלות?">
   <input type="hidden" name="back" value="/todo">
   {{ icon("clock") }}<span>{{ due }} צ׳קים עם מספר, לחודש הזה ולפניו</span>
@@ -29,9 +29,11 @@
         <small><a href="/receipts/{{ x.r.no }}">קבלה {{ x.r.no }}</a> · {{ x.r.period | periods_he(x.r.months) }} · ₪{{ x.r.amount | money }}</small>
       </div>
       <div class="list-end">
+        {% if editor %}
         <button type="button" class="btn wa small" data-share data-pdf="/receipts/{{ x.r.no }}/pdf"
                 data-name="receipt-{{ x.r.no }}.pdf" data-text="{{ x.text }}" data-phone="{{ x.phone }}"
                 {{ "disabled" if not x.phone }} title="{{ '' if x.phone else 'אין טלפון לדירה' }}">{{ icon("chat", "i-sm") }}וואטסאפ</button>
+        {% endif %}
       </div>
     </li>
     {% endfor %}
@@ -52,10 +54,12 @@
       </div>
       <div class="list-end">
         <a class="btn small" href="/apartments/{{ d.apartment.id }}/statement?year={{ year }}" target="_blank">{{ icon("file", "i-sm") }}PDF</a>
+        {% if editor %}
         {% if d.phone %}
         <a class="btn small wa" href="https://wa.me/{{ d.phone }}?text={{ d.text | urlencode }}" target="_blank" rel="noopener">{{ icon("chat", "i-sm") }}תזכורת</a>
         {% else %}
         <button type="button" class="btn small wa" disabled title="אין טלפון לדירה">{{ icon("chat", "i-sm") }}תזכורת</button>
+        {% endif %}
         {% endif %}
       </div>
     </li>
@@ -77,6 +81,7 @@
         <small>{{ METHOD_HE[p.method] }}{% if p.cheque_no %} {{ p.cheque_no }}{% endif %} · ₪{{ p.amount | money }}{% if p.months > 1 %} · {{ p.period | periods_he(p.months) }}{% endif %}</small>
       </div>
       <div class="list-end">
+        {% if editor %}
         {% if p.method == "cheque" and not p.cheque_no %}
           <form method="post" action="/payments/{{ p.id }}/cheque" class="inline-add">
             <input type="hidden" name="back" value="/todo">
@@ -94,6 +99,7 @@
             <button class="btn small danger" aria-label="חזר">{{ icon("x", "i-sm") }}</button>
           </form>
           {% endif %}
+        {% endif %}
         {% endif %}
       </div>
     </li>

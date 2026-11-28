@@ -36,7 +36,7 @@
       <span class="month-label">{{ shown | period_he }}</span>
       <a href="/grid?month={{ next_month }}" aria-label="{{ next_month | period_he }}">{{ icon("next") }}</a>
     </div>
-    {% if shown != current %}<a class="btn small" href="/grid">החודש</a>{% else %}<span class="muted">לחיצה על דירה מסמנת מה התקבל</span>{% endif %}
+    {% if shown != current %}<a class="btn small" href="/grid">החודש</a>{% elif editor %}<span class="muted">לחיצה על דירה מסמנת מה התקבל</span>{% endif %}
   </div>
   <ul class="list cols" style="--rows: {{ rows }}; margin-top: 8px">
     {% for a in apartments %}
@@ -115,6 +115,7 @@
 
   <section data-pane="empty" class="stack">
     <p class="banner err" data-show-if="bounced">{{ icon("x") }}הצ׳ק הקודם לחודש הזה חזר.</p>
+    {% if editor %}
     <span class="field-label">עבור</span>
     <div class="segmented">
       <input type="radio" name="first" id="span-prev" data-first="prev" form="mark">
@@ -132,10 +133,14 @@
       {% endfor %}
     </form>
     <a class="hint" data-href="/payments/new?apt={apt}&period={period}">רישום מפורט: סכום אחר, תאריך, הערה</a>
+    {% else %}
+    <p class="hint">לא סומן תשלום.</p>
+    {% endif %}
   </section>
 
   <section data-pane="received" class="stack">
     <p class="row"><span class="chip held" data-f="method-he"></span>התקבל, טרם הופקה קבלה</p>
+    {% if editor %}
     <form method="post" data-action="/payments/{payment}/cheque" class="inline-add" data-show-if="cheque">
       <input type="hidden" name="back">
       <input name="cheque_no" inputmode="numeric" placeholder="מספר צ׳ק" aria-label="מספר צ׳ק" required>
@@ -152,11 +157,12 @@
       </form>
     </div>
     <p class="hint" data-show-if="no-cheque-no">קבלה לצ׳ק מופקת אחרי שמוסיפים את מספרו.</p>
+    {% endif %}
   </section>
 
   <section data-pane="paid" class="stack">
     <p class="row"><span class="chip paid" data-f="method-he"></span>שולם</p>
-    <a class="btn" data-href="/receipts/{receipt}" data-show-if="receipt">{{ icon("receipt", "i-sm") }}לקבלה ולשליחה</a>
+    <a class="btn" data-href="/receipts/{receipt}" data-show-if="receipt">{{ icon("receipt", "i-sm") }}{{ "לקבלה ולשליחה" if editor else "לקבלה" }}</a>
     <p class="hint" data-show-if="manual">קבלה ידנית (מהפנקס).</p>
   </section>
 </dialog>

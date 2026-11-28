@@ -191,6 +191,9 @@ main { max-width: 1120px; margin: 0 auto; padding: 24px 16px 48px; }
 /* ---- forms ------------------------------------------------------------------ */
 
 .field { display: grid; gap: 6px; min-width: 0; }
+fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+/* Read-only users see values, not greyed-out boxes. */
+fieldset:disabled :is(input, select) { color: var(--text); -webkit-text-fill-color: var(--text); opacity: 1; }
 .field > span, .field-label { font-size: 0.85rem; font-weight: 500; color: var(--text-2); }
 .fields { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
 input, select, textarea {

@@ -28,6 +28,7 @@ TZ = ZoneInfo("Asia/Jerusalem")
 DEV_USER = os.environ.get("DEV_USER", "")
 if DEV_USER and os.environ.get("AWS_LAMBDA_FUNCTION_NAME"):
     raise RuntimeError("DEV_USER must not be set on Lambda")
+DEV_ROLE = os.environ.get("DEV_ROLE", auth.TREASURER)
 
 BUCKET = os.environ.get("BUCKET")
 store = Store(os.environ.get("DATA_DIR", "/tmp/vaad"), boto3.client("s3") if BUCKET else None, BUCKET)
@@ -61,6 +62,7 @@ def parse_date(text: str, label: str) -> date:
 
 
 def render(request: Request, name: str, status: int = 200, **context) -> Response:
+    context["editor"] = getattr(request.state, "editor", False)
     return templates.TemplateResponse(request, name, context, status_code=status)
 
 
@@ -97,14 +99,18 @@ def refresh() -> None:
 async def require_session(request: Request, call_next):
     if request.url.path.startswith(("/auth/", "/static/")):
         return await call_next(request)
-    user = DEV_USER or auth.session_user(request.cookies.get(auth.SESSION_COOKIE))
-    if not user:
+    session = (DEV_USER, DEV_ROLE) if DEV_USER else auth.session_user(request.cookies.get(auth.SESSION_COOKIE))
+    if not session:
         if request.method != "GET":
             # A fetch() cannot follow a redirect to Cognito; app.js sends the page there.
             return Response(status_code=401)
         target = request.url.path + (f"?{request.url.query}" if request.url.query else "")
         return RedirectResponse("/auth/login?next=" + quote(target), status_code=302)
-    request.state.user = user
+    request.state.user, role = session
+    request.state.editor = role == auth.TREASURER
+    # The one gate for read-only users: every change is a POST, so none gets past here.
+    if not request.state.editor and request.method not in ("GET", "HEAD"):
+        return render(request, "error.html", 403, message="צפייה בלבד: אין הרשאה לשנות נתונים.")
     return await call_next(request)
 
 

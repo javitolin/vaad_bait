@@ -19,7 +19,7 @@
   <div class="stat {{ 'owed' if balances.treasurer < 0 }}">
     <span class="stat-label"><span class="dot"></span>קופת גזבר</span>
     <span class="stat-value num">₪{{ (balances.treasurer if balances.treasurer >= 0 else -balances.treasurer) | money }}</span>
-    <span class="stat-sub">{{ "הוועד חייב לך" if balances.treasurer < 0 else ("כסף של הוועד אצלך" if balances.treasurer > 0 else "מאוזן") }}</span>
+    <span class="stat-sub">{% if balances.treasurer < 0 %}הוועד חייב {{ "לך" if editor else "לגזבר" }}{% elif balances.treasurer > 0 %}כסף של הוועד {{ "אצלך" if editor else "אצל הגזבר" }}{% else %}מאוזן{% endif %}</span>
   </div>
 </section>
 {% else %}
@@ -35,8 +35,10 @@
       <div class="list-main"><b>{{ y }}</b></div>
       <div class="list-end">
         <a class="btn small" href="/summary/{{ y }}/pdf" target="_blank">{{ icon("file", "i-sm") }}PDF</a>
+        {% if editor %}
         <button type="button" class="btn small wa" data-share data-pdf="/summary/{{ y }}/pdf" data-name="summary-{{ y }}.pdf"
                 data-text="{{ summary_text[y] }}" data-phone="">{{ icon("chat", "i-sm") }}שליחה</button>
+        {% endif %}
       </div>
     </li>
     {% endfor %}
@@ -47,14 +49,17 @@
   <form method="post" action="/accounts/statement" class="card stack apt-card">
     <h2>דף בנק</h2>
     <p class="hint">היתרה מדף הבנק, להשוואה מול הרישום.</p>
+    {% if editor %}
     <div class="fields">
       <label class="field"><span>תאריך</span><input type="date" name="day" value="{{ today }}" required></label>
       <label class="field"><span>יתרה ₪</span><input name="balance" inputmode="decimal" required></label>
     </div>
     <div class="form-actions"><button class="btn primary small">שמירה</button></div>
+    {% endif %}
     {% if statements %}<p class="hint">{% for b in statements %}{{ b.date | date_he }}: ₪{{ b.balance | money }}{{ " · " if not loop.last }}{% endfor %}</p>{% endif %}
   </form>
 
+  {% if editor %}
   <form method="post" action="/transfers" class="card stack apt-card">
     <h2>העברה בין הקופות</h2>
     <p class="hint">למשל צ׳ק מהוועד שמחזיר לך כסף שהוצאת מכיסך.</p>
@@ -70,10 +75,12 @@
     </div>
     <div class="form-actions"><button class="btn primary small">הוספה</button></div>
   </form>
+  {% endif %}
 
   <form method="post" action="/incomes" class="card stack apt-card" id="incomes">
     <h2>הכנסה אחרת / קיזוז</h2>
-    <p class="hint">כסף שהוועד מקבל שאינו דמי ועד. כשהוא נשאר אצלך (קופת גזבר) זה קיזוז שמקטין את החוב של הוועד אליך.</p>
+    <p class="hint">כסף שהוועד מקבל שאינו דמי ועד.{% if editor %} כשהוא נשאר אצלך (קופת גזבר) זה קיזוז שמקטין את החוב של הוועד אליך.{% endif %}</p>
+    {% if editor %}
     <div class="fields">
       <label class="field"><span>תיאור</span><input name="description" list="income-kinds" required>
         <datalist id="income-kinds"><option value="קיזוז"><option value="ריבית"><option value="החזר"></datalist>
@@ -87,16 +94,19 @@
       <input type="radio" name="account" id="i-bank" value="bank"><label for="i-bank">נכנס לבנק</label>
     </div>
     <div class="form-actions"><button class="btn primary small">{{ icon("plus", "i-sm") }}הוספה</button></div>
+    {% endif %}
     {% if incomes %}
     <ul class="list">
       {% for i in incomes %}
       <li>
         <span class="date-badge"><b>{{ i.date[8:10] | int }}</b><small>{{ MONTHS_HE[i.date[5:7] | int - 1][:3] }} {{ i.date[2:4] }}</small></span>
         <div class="list-main"><b>{{ i.description }}</b>
-          <small>{{ "קיזוז מהחוב אליך" if i.account == "treasurer" else "בנק" }}{% if i.note %} · {{ i.note }}{% endif %}</small></div>
+          <small>{{ ("קיזוז מהחוב אליך" if editor else "קיזוז מהחוב לגזבר") if i.account == "treasurer" else "בנק" }}{% if i.note %} · {{ i.note }}{% endif %}</small></div>
         <div class="list-end">
           <span class="amount num">₪{{ i.amount | money }}</span>
+          {% if editor %}
           <button class="btn small danger" form="delete-income-{{ i.id }}" aria-label="מחיקה">{{ icon("x", "i-sm") }}</button>
+          {% endif %}
         </div>
       </li>
       {% endfor %}
@@ -119,7 +129,9 @@
         <small>{% if t.cheque_no %}צ׳ק {{ t.cheque_no }}{% endif %}{% if t.note %} · {{ t.note }}{% endif %}</small></div>
       <div class="list-end">
         <span class="amount num">₪{{ t.amount | money }}</span>
+        {% if editor %}
         <form method="post" action="/transfers/{{ t.id }}/delete" data-confirm="למחוק את ההעברה?"><button class="btn small danger" aria-label="מחיקה">{{ icon("x", "i-sm") }}</button></form>
+        {% endif %}
       </div>
     </li>
     {% endfor %}
@@ -130,13 +142,15 @@
 <details class="card" style="margin-top: 16px" {{ "open" if not balances }}>
   <summary><b>יתרות פתיחה</b></summary>
   <form method="post" action="/accounts/openings" class="stack" style="margin-top: 14px">
-    <p class="hint">מה היה בכל קופה ביום שממנו המערכת סופרת. קופת גזבר שלילית = הוועד חייב לך.</p>
+    <fieldset class="stack" {{ "disabled" if not editor }}>
+    <p class="hint">מה היה בכל קופה ביום שממנו המערכת סופרת. קופת גזבר שלילית = הוועד חייב {{ "לך" if editor else "לגזבר" }}.</p>
     <div class="fields">
       <label class="field"><span>נכון לתאריך</span><input type="date" name="accounts_start" value="{{ s.accounts_start }}" required></label>
       <label class="field"><span>יתרת בנק ₪</span><input name="opening_bank" inputmode="decimal" value="{{ s.opening_bank | int | money }}" required></label>
       <label class="field"><span>קופת גזבר ₪</span><input name="opening_treasurer" inputmode="decimal" value="{{ s.opening_treasurer | int | money }}" required></label>
     </div>
-    <div class="form-actions"><button class="btn primary small">שמירה</button></div>
+    </fieldset>
+    {% if editor %}<div class="form-actions"><button class="btn primary small">שמירה</button></div>{% endif %}
   </form>
 </details>
 {% endblock %}
