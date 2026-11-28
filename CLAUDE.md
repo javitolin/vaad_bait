@@ -43,7 +43,7 @@ app/            the whole web app (deployed as the Lambda zip)
   pdf.py        receipts, apartment statements, yearly summary (fpdf2, Hebrew)
   templates/    Jinja; _ui.html holds macros (icon, status chip, cell data)
   static/       app.css, app.js, fonts/ (Rubik: TTF for PDFs, WOFF2 for UI)
-terraform/      modules: storage, auth (Cognito), app (Lambda), cdn (CloudFront+ACM)
+terraform/      modules: storage, auth (Cognito), app (Lambda), cdn (CloudFront+ACM), backup (AWS Backup)
 layers/build.sh Lambda layer from requirements.txt, no Docker (manylinux arm64 wheels)
 scripts/        bootstrap-keys.sh (SSM session + master keys), backup.py, move_to_buildings.py
                 (one-time move to the building layout), import_xlsx.py (one-time import, pre-buildings)
@@ -84,8 +84,13 @@ S3 bucket (private, versioned, SSE-S3, Block Public Access on; name in terraform
   id). The control database is encrypted with the master key itself. Losing
   the master key loses everything: it is only in SSM. Local `.devdata` is not
   encrypted.
-- **Lifecycle**: S3 keeps the 30 newest previous versions of databases only
+- **Lifecycle**: S3 keeps the 90 newest previous versions of databases only
   (matched by the `kind=db` tag every save carries, plus the old `db/` prefix).
+- **Daily backups**: AWS Backup copies the whole bucket at 01:00 UTC into the
+  `vaad` vault and keeps each copy 365 days. The vault has a compliance-mode
+  Vault Lock: three days after it is first applied, nobody (root included) can
+  delete a backup early or remove the lock. Backups hold the encrypted objects,
+  so restoring needs the master key too.
 - **Form posts go through `fetch`** with an `x-amz-content-sha256` header (app.js
   `bodyHash`), because CloudFront OAC signs requests to the function URL and
   Lambda rejects unsigned bodies. Multipart uploads hash the exact bytes; photos

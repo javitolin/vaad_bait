@@ -54,8 +54,24 @@ treasurers, read-only logins (committee, auditor) and residents bound to their
 apartment. The page creates the login and shows a one-time password to send by
 WhatsApp or email.
 
-**The master key** (SSM `/vaad/master-key`) unlocks every building's data and
-exists nowhere else. Don't delete or overwrite it.
+**The master key** (SSM `/vaad/master-key`) unlocks every building's data,
+backups included. Keep a copy offline (a password manager), and never delete
+or overwrite the parameter:
+
+    aws ssm get-parameter --name /vaad/master-key --with-decryption --query Parameter.Value --output text
+
+## Backups and restoring
+
+- **Every save** is an S3 version; each database keeps its last 90.
+- **Every night** AWS Backup copies the whole bucket into the `vaad` vault and
+  keeps each night's copy for a year. The vault is locked: nobody can delete a
+  copy before its year is up, the AWS root user included.
+- **`make backup`** downloads every database, decrypted, to `backups/`.
+
+To restore: AWS console → AWS Backup → Backup vaults → `vaad` → pick the night →
+Restore, into a new bucket. Then copy the objects you need back to **the same
+key** in the app's bucket (`aws s3 cp s3://<restored>/<key> s3://<bucket>/<key>`):
+each object's encryption is bound to its key, so it only opens there.
 
 ## Day to day
 

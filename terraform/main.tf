@@ -7,6 +7,11 @@ module "storage" {
   bucket_name = var.bucket_name
 }
 
+module "backup" {
+  source     = "./modules/backup"
+  bucket_arn = module.storage.arn
+}
+
 module "auth" {
   source                = "./modules/auth"
   domain_name           = var.domain_name

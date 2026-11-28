@@ -18,7 +18,8 @@ resource "aws_s3_bucket_public_access_block" "vaad" {
 }
 
 # Every database save becomes a version, so any bad write can be rolled back
-# (to one of the last 30, see the lifecycle rule below).
+# (to one of the last 90, see the lifecycle rule below; the daily backups in the
+# backup module go back a year).
 resource "aws_s3_bucket_versioning" "vaad" {
   bucket = aws_s3_bucket.vaad.id
   versioning_configuration {
@@ -26,7 +27,7 @@ resource "aws_s3_bucket_versioning" "vaad" {
   }
 }
 
-# Only the database files churn: keep their 30 newest previous versions. Receipts,
+# Only the database files churn: keep their 90 newest previous versions. Receipts,
 # vendor files and summaries are never pruned. Each building's database sits under
 # its own t/<id>/ prefix and prefixes take no wildcards, so they are matched by the
 # kind=db tag every save carries. The db/ rule covers the single-building file from
@@ -35,19 +36,19 @@ resource "aws_s3_bucket_lifecycle_configuration" "vaad" {
   bucket = aws_s3_bucket.vaad.id
 
   rule {
-    id     = "db-keep-30-backups"
+    id     = "db-keep-90-backups"
     status = "Enabled"
     filter {
       prefix = "db/"
     }
     noncurrent_version_expiration {
       noncurrent_days           = 1
-      newer_noncurrent_versions = 30
+      newer_noncurrent_versions = 90
     }
   }
 
   rule {
-    id     = "db-tagged-keep-30-backups"
+    id     = "db-tagged-keep-90-backups"
     status = "Enabled"
     filter {
       tag {
@@ -57,7 +58,7 @@ resource "aws_s3_bucket_lifecycle_configuration" "vaad" {
     }
     noncurrent_version_expiration {
       noncurrent_days           = 1
-      newer_noncurrent_versions = 30
+      newer_noncurrent_versions = 90
     }
   }
 

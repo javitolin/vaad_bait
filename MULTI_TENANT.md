@@ -4,6 +4,23 @@ Goal: let other buildings use the app, each with its own treasurer, guests and
 books, on the same deployment. **Phase 1 is built** (not yet shipped); phases
 2-4 are not started.
 
+## Shipping phase 1 (one time)
+
+Live is still on the single-building layout. In this order, so there is no
+moment when nobody can sign in:
+
+1. `make test`, `git push`.
+2. `make keys`: creates the master key in SSM.
+3. Copy the old database aside: `aws s3 cp s3://<bucket>/db/vaad.sqlite backups/`.
+4. `BUCKET=<bucket> .venv/bin/python -I scripts/move_to_buildings.py --name "<building>" --email <you>`,
+   at a quiet moment (a save between this and step 6 lands only in the old file).
+5. AWS console → AWS Backup → Settings → Service opt-in: S3 must be on.
+6. `make apply`. **This creates the backup vault lock: after three days it can
+   never be removed, and each nightly backup stays (and is billed) for a year.**
+7. `make superadmin EMAIL=<you>`, sign in again (old cookies stop working).
+8. **Save the master key offline** (see README) and check the next morning that
+   the first backup job succeeded (AWS Backup → Jobs).
+
 ## Model: one SQLite file per building, one shared app
 
 Each building keeps its own database file and files in S3, exactly like today,
