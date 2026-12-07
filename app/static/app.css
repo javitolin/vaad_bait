@@ -427,6 +427,7 @@ li.due .date-badge small { color: var(--held); }
 .inline-add input { width: 150px; padding: 8px 11px; }
 .list-end form { margin: 0; }
 .list-end .inline-add input { width: 120px; }
+.list-end .inline-add input[type="date"] { width: 150px; }
 
 /* ---- saving many things at once ----------------------------------------------- */
 

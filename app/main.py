@@ -89,7 +89,7 @@ MEMBERS = {VIEWER, RESIDENT}
 ACCESS = {
     "more": MEMBERS, "switch_building": MEMBERS, "set_language": MEMBERS,
     "grid": {VIEWER}, "todo": {VIEWER}, "receipts": {VIEWER}, "print_receipts": {VIEWER}, "receipt": {VIEWER},
-    "apartments": {VIEWER}, "accounts": {VIEWER},
+    "apartments": {VIEWER}, "accounts": {VIEWER}, "loans": {VIEWER},
     "receipt_pdf": MEMBERS, "apartment_statement": MEMBERS,
     "expenses_page": MEMBERS, "expense_file": MEMBERS, "summary_pdf": MEMBERS,
     "my_apartment": {RESIDENT}, "save_my_apartment": {RESIDENT},
@@ -700,6 +700,45 @@ def delete_transfer(transfer_id: int):
     with store.write() as conn:
         conn.execute("DELETE FROM transfers WHERE id = ?", (transfer_id,))
     return see("/accounts")
+
+
+# --- things handed out ----------------------------------------------------------
+
+@app.get("/loans")
+def loans(request: Request):
+    with store.read() as conn:
+        out = conn.execute("SELECT * FROM loans WHERE returned_on IS NULL ORDER BY lent_on, id").fetchall()
+        back = conn.execute("SELECT * FROM loans WHERE returned_on IS NOT NULL "
+                            "ORDER BY returned_on DESC, id DESC LIMIT 50").fetchall()
+        items = [r[0] for r in conn.execute("SELECT DISTINCT item FROM loans ORDER BY item")]
+        holders = [r[0] for r in conn.execute("SELECT DISTINCT holder FROM loans ORDER BY holder")]
+    return render(request, "loans.html", out=out, back=back, items=items, holders=holders, today=today().isoformat())
+
+
+@app.post("/loans")
+def add_loan(
+    item: Annotated[str, Form()],
+    holder: Annotated[str, Form()],
+    day: Annotated[str, Form()],
+    note: Annotated[str, Form()] = "",
+):
+    with store.write() as conn:
+        ledger.add_loan(conn, item=item, holder=holder, day=parse_date(day, _("תאריך מסירה")), note=note)
+    return see("/loans")
+
+
+@app.post("/loans/{loan_id}/return")
+def return_loan(loan_id: int, day: Annotated[str, Form()]):
+    with store.write() as conn:
+        ledger.return_loan(conn, loan_id, parse_date(day, _("תאריך החזרה")))
+    return see("/loans")
+
+
+@app.post("/loans/{loan_id}/delete")
+def delete_loan(loan_id: int):
+    with store.write() as conn:
+        conn.execute("DELETE FROM loans WHERE id = ?", (loan_id,))
+    return see("/loans")
 
 
 @app.get("/summary/{year}/pdf")

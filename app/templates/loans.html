@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% from "_ui.html" import icon %}
+{% block title %}{{ _("השאלות") }}{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>{{ _("השאלות") }}</h1></div></div>
+
+{% if editor %}
+<form method="post" action="/loans" class="card stack">
+  <h2>{{ _("מסירה חדשה") }}</h2>
+  <div class="fields">
+    <label class="field"><span>{{ _("מה נמסר") }}</span><input name="item" list="loan-items" autocomplete="off" required></label>
+    <label class="field"><span>{{ _("למי") }}</span><input name="holder" list="loan-holders" autocomplete="off" required></label>
+    <label class="field"><span>{{ _("תאריך מסירה") }}</span><input type="date" name="day" value="{{ today }}" required></label>
+    <label class="field"><span>{{ _("הערה") }} <small>{{ _("(לא חובה)") }}</small></span><input name="note"></label>
+  </div>
+  <datalist id="loan-items">{% for i in items %}<option value="{{ i }}">{% endfor %}</datalist>
+  <datalist id="loan-holders">{% for h in holders %}<option value="{{ h }}">{% endfor %}</datalist>
+  <div class="form-actions"><button class="btn primary small">{{ icon("plus", "i-sm") }}{{ _("הוספה") }}</button></div>
+</form>
+{% endif %}
+
+<section class="card flush" style="margin-top: 16px">
+  <div class="card-head"><h2>{{ _("עכשיו אצל אחרים") }}</h2></div>
+  {% if out %}
+  <ul class="list" style="margin-top: 8px">
+    {% for l in out %}
+    <li>
+      <span class="date-badge"><b>{{ l.lent_on[8:10] | int }}</b><small>{{ _(MONTHS_HE[l.lent_on[5:7] | int - 1])[:3] }} {{ l.lent_on[2:4] }}</small></span>
+      <div class="list-main"><b>{{ l.item }}</b><small>{{ l.holder }}{% if l.note %} · {{ l.note }}{% endif %}</small></div>
+      {% if editor %}
+      <div class="list-end">
+        <form method="post" action="/loans/{{ l.id }}/return" class="inline-add">
+          <input type="date" name="day" value="{{ today }}" min="{{ l.lent_on }}" required aria-label="{{ _('תאריך החזרה') }}">
+          <button class="btn small">{{ icon("check", "i-sm") }}{{ _("הוחזר") }}</button>
+        </form>
+        <form method="post" action="/loans/{{ l.id }}/delete" data-confirm="{{ _('למחוק את הרישום?') }}"><button class="btn small danger" aria-label="{{ _('מחיקה') }}">{{ icon("x", "i-sm") }}</button></form>
+      </div>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="hint" style="margin: 8px 16px 16px">{{ _("אין כרגע פריטים בחוץ.") }}</p>
+  {% endif %}
+</section>
+
+{% if back %}
+<section class="card flush" style="margin-top: 16px">
+  <div class="card-head"><h2>{{ _("הוחזרו") }}</h2></div>
+  <ul class="list" style="margin-top: 8px">
+    {% for l in back %}
+    <li>
+      <span class="date-badge"><b>{{ l.returned_on[8:10] | int }}</b><small>{{ _(MONTHS_HE[l.returned_on[5:7] | int - 1])[:3] }} {{ l.returned_on[2:4] }}</small></span>
+      <div class="list-main"><b>{{ l.item }}</b>
+        <small>{{ l.holder }} · {{ _("נמסר {date}", date=l.lent_on | date_he) }} · {{ _("הוחזר {date}", date=l.returned_on | date_he) }}{% if l.note %} · {{ l.note }}{% endif %}</small></div>
+      {% if editor %}
+      <div class="list-end">
+        <form method="post" action="/loans/{{ l.id }}/delete" data-confirm="{{ _('למחוק את הרישום?') }}"><button class="btn small danger" aria-label="{{ _('מחיקה') }}">{{ icon("x", "i-sm") }}</button></form>
+      </div>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% endblock %}

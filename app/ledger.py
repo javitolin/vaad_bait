@@ -524,6 +524,23 @@ def add_income(conn: sqlite3.Connection, *, day: date, description: str, amount:
                  (day.isoformat(), description.strip(), amount, account, note.strip()))
 
 
+def add_loan(conn: sqlite3.Connection, *, item: str, holder: str, day: date, note: str = "") -> None:
+    for label, text in ((_("מה נמסר"), item), (_("למי"), holder)):
+        if not text.strip():
+            raise Invalid(_("חסר: {label}", label=label))
+    conn.execute("INSERT INTO loans (item, holder, lent_on, note) VALUES (?, ?, ?, ?)",
+                 (item.strip(), holder.strip(), day.isoformat(), note.strip()))
+
+
+def return_loan(conn: sqlite3.Connection, loan_id: int, day: date) -> None:
+    row = conn.execute("SELECT lent_on FROM loans WHERE id = ? AND returned_on IS NULL", (loan_id,)).fetchone()
+    if row is None:
+        raise Invalid(_("הרישום לא נמצא או שכבר סומן כהוחזר"))
+    if day.isoformat() < row["lent_on"]:
+        raise Invalid(_("תאריך ההחזרה לפני תאריך המסירה"))
+    conn.execute("UPDATE loans SET returned_on = ? WHERE id = ?", (day.isoformat(), loan_id))
+
+
 def add_transfer(conn: sqlite3.Connection, *, day: date, from_account: str, amount: int,
                  cheque_no: str = "", note: str = "") -> None:
     if from_account not in ACCOUNTS:

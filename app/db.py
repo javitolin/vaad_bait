@@ -122,6 +122,17 @@ CREATE TABLE IF NOT EXISTS incomes (
   note        TEXT NOT NULL DEFAULT ''
 );
 
+-- Anything handed out to someone and expected back (keys, equipment). returned_on
+-- stays empty while it is still out.
+CREATE TABLE IF NOT EXISTS loans (
+  id          INTEGER PRIMARY KEY,
+  item        TEXT NOT NULL,
+  holder      TEXT NOT NULL,
+  lent_on     TEXT NOT NULL,
+  returned_on TEXT CHECK (returned_on IS NULL OR returned_on >= lent_on),
+  note        TEXT NOT NULL DEFAULT ''
+);
+
 -- Typed in from the paper statement, to compare against what the books say.
 CREATE TABLE IF NOT EXISTS bank_statements (
   date    TEXT PRIMARY KEY,

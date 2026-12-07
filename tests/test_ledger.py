@@ -160,6 +160,21 @@ class AccountsTest(unittest.TestCase):
         ledger.record_bank_statement(self.conn, date(2026, 11, 6), 875900)
         self.assertEqual(ledger.reconciliation(self.conn)["difference"], 0)
 
+    def test_a_loan_is_out_until_returned_once_and_not_before_it_was_given(self):
+        ledger.add_loan(self.conn, item=" Test keys ", holder=" Dana Test ", day=date(2026, 11, 5), note="")
+        loan = self.conn.execute("SELECT * FROM loans").fetchone()
+        self.assertEqual((loan["item"], loan["holder"], loan["returned_on"]), ("Test keys", "Dana Test", None))
+        for item, holder in (("", "Dana Test"), ("Test keys", "  ")):
+            with self.subTest(item=item, holder=holder), self.assertRaises(Invalid):
+                ledger.add_loan(self.conn, item=item, holder=holder, day=date(2026, 11, 5))
+        with self.assertRaises(Invalid):
+            ledger.return_loan(self.conn, loan["id"], date(2026, 11, 4))
+        ledger.return_loan(self.conn, loan["id"], date(2026, 11, 20))
+        self.assertEqual(self.conn.execute("SELECT returned_on FROM loans").fetchone()[0], "2026-11-20")
+        for loan_id in (loan["id"], 999):
+            with self.subTest(loan_id=loan_id), self.assertRaises(Invalid):
+                ledger.return_loan(self.conn, loan_id, date(2026, 11, 21))
+
     def test_income_kept_by_the_treasurer_shrinks_the_debt(self):
         ledger.add_income(self.conn, day=date(2026, 11, 10), description="קיזוז", amount=53600,
                           account="treasurer")

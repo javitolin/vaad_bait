@@ -112,6 +112,21 @@ class AccessTest(unittest.TestCase):
         # Gets past the gate and fails only on the empty form.
         self.assertEqual(self.status("POST", "/marks", "treasurer@example.com"), 400)
 
+    def test_loans_are_the_treasurers_to_change_and_not_for_residents(self):
+        t, form = "treasurer@example.com", {"item": "Test keys", "holder": "Dana Test", "day": "2026-03-01"}
+        self.assertEqual(self.status("GET", "/loans", "resident@example.com"), 403)
+        self.assertEqual(self.status("POST", "/loans", "viewer@example.com", form), 403)
+        self.assertEqual(self.status("POST", "/loans", t, form), 303)
+        self.assertIn("Test keys", self.call("GET", "/loans", "viewer@example.com")[1])
+        with self.main._buildings[self.a].read() as conn:
+            loan_id = conn.execute("SELECT id FROM loans").fetchone()[0]
+        self.assertEqual(self.status("POST", f"/loans/{loan_id}/return", "viewer@example.com", {"day": "2026-03-02"}), 403)
+        self.assertEqual(self.status("POST", f"/loans/{loan_id}/return", t, {"day": "2026-03-02"}), 303)
+        self.assertEqual(self.status("POST", f"/loans/{loan_id}/delete", "viewer@example.com"), 403)
+        self.assertEqual(self.status("POST", f"/loans/{loan_id}/delete", t), 303)
+        # Another building never sees it.
+        self.assertNotIn("Test keys", self.call("GET", "/loans", "other@example.com")[1])
+
     def test_unknown_login_gets_nothing(self):
         for path in ("/grid", "/me", "/expenses", "/admin"):
             with self.subTest(path):
@@ -214,9 +229,9 @@ class AccessTest(unittest.TestCase):
 
     def test_every_page_renders(self):
         pages = {
-            "treasurer@example.com": ("/grid", "/todo", "/expenses", "/expenses?view=months", "/accounts", "/receipts", "/apartments", "/more",
-                                      "/settings", "/users"),
-            "viewer@example.com": ("/grid", "/todo", "/expenses", "/accounts", "/receipts", "/apartments", "/more"),
+            "treasurer@example.com": ("/grid", "/todo", "/expenses", "/expenses?view=months", "/accounts", "/receipts", "/apartments", "/loans",
+                                      "/more", "/settings", "/users"),
+            "viewer@example.com": ("/grid", "/todo", "/expenses", "/accounts", "/receipts", "/apartments", "/loans", "/more"),
             "resident@example.com": ("/me", "/expenses", "/expenses?view=months", "/more"),
             ROOT: ("/admin",),
         }
