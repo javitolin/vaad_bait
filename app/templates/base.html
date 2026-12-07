@@ -38,7 +38,7 @@
   <symbol id="i-m-bit" viewBox="0 0 24 24"><rect x="6.5" y="2" width="11" height="20" rx="2.5"/><path d="M11 18h2"/></symbol>
   <symbol id="i-m-offset" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12h8"/></symbol>
   <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></symbol>
-  <symbol id="i-key" viewBox="0 0 24 24"><path d="m21 2-9.6 9.6"/><circle cx="7.5" cy="15.5" r="5.5"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></symbol>
+  <symbol id="i-box" viewBox="0 0 24 24"><path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8"/></symbol>
   <symbol id="i-file"viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></symbol>
 </svg>
 
@@ -62,9 +62,9 @@
     <a href="/accounts" {{ 'aria-current=page' if path.startswith('/accounts') }}>{{ icon("m-cash") }}{{ _("קופה") }}</a>
     <a href="/receipts" class="wide-only" {{ 'aria-current=page' if path.startswith('/receipts') }}>{{ icon("receipt") }}{{ _("קבלות") }}</a>
     <a href="/apartments" class="wide-only" {{ 'aria-current=page' if path.startswith('/apartments') }}>{{ icon("building") }}{{ _("דירות") }}</a>
-    <a href="/loans" class="wide-only" {{ 'aria-current=page' if path.startswith('/loans') }}>{{ icon("key") }}{{ _("השאלות") }}</a>
+    <a href="/inventory" class="wide-only" {{ 'aria-current=page' if path.startswith('/inventory') }}>{{ icon("box") }}{{ _("מלאי") }}</a>
     {% if editor %}<a href="/settings" class="wide-only" {{ 'aria-current=page' if path.startswith('/settings') }}>{{ icon("settings") }}{{ _("הגדרות") }}</a>{% endif %}
-    <a href="/more" class="narrow-only" {{ 'aria-current=page' if path.startswith(('/more', '/receipts', '/apartments', '/loans', '/settings', '/users')) }}>{{ icon("settings") }}{{ _("עוד") }}</a>
+    <a href="/more" class="narrow-only" {{ 'aria-current=page' if path.startswith(('/more', '/receipts', '/apartments', '/inventory', '/settings', '/users')) }}>{{ icon("settings") }}{{ _("עוד") }}</a>
     {% endif %}
     {% if superadmin %}<a href="/admin" class="{{ 'wide-only' if role }}" {{ 'aria-current=page' if path.startswith('/admin') }}>{{ icon("settings") }}{{ _("ניהול") }}</a>{% endif %}
   </nav>

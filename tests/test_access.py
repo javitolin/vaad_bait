@@ -87,8 +87,9 @@ class AccessTest(unittest.TestCase):
         self.headers = dict(sent[0]["headers"])
         return sent[0]["status"], b"".join(m.get("body", b"") for m in sent[1:]).decode(errors="replace")
 
-    def status(self, method: str, path: str, who: str, form: dict | None = None, building: str = "") -> int:
-        return self.call(method, path, who, form, building)[0]
+    def status(self, method: str, path: str, who: str, form: dict | None = None, building: str = "",
+               lang: str = "") -> int:
+        return self.call(method, path, who, form, building, lang)[0]
 
     def test_policy(self):
         names = [r.name for r in self.main.app.routes if hasattr(r, "methods")]
@@ -112,20 +113,35 @@ class AccessTest(unittest.TestCase):
         # Gets past the gate and fails only on the empty form.
         self.assertEqual(self.status("POST", "/marks", "treasurer@example.com"), 400)
 
-    def test_loans_are_the_treasurers_to_change_and_not_for_residents(self):
-        t, form = "treasurer@example.com", {"item": "Test keys", "holder": "Dana Test", "day": "2026-03-01"}
-        self.assertEqual(self.status("GET", "/loans", "resident@example.com"), 403)
-        self.assertEqual(self.status("POST", "/loans", "viewer@example.com", form), 403)
-        self.assertEqual(self.status("POST", "/loans", t, form), 303)
-        self.assertIn("Test keys", self.call("GET", "/loans", "viewer@example.com")[1])
+    def test_inventory_is_the_treasurers_to_change_and_not_for_residents(self):
+        t = "treasurer@example.com"
+        self.assertEqual(self.status("GET", "/inventory", "resident@example.com"), 403)
+        item = {"name": "Test key", "qty": "2", "kept_at": "drawer"}
+        self.assertEqual(self.status("POST", "/inventory/items", "viewer@example.com", item), 403)
+        self.assertEqual(self.status("POST", "/inventory/items", t, item), 303)
+        self.assertEqual(self.status("POST", "/inventory/items", t, item), 400)
+        self.assertIn("Test key", self.call("GET", "/inventory", "viewer@example.com")[1])
         with self.main._buildings[self.a].read() as conn:
-            loan_id = conn.execute("SELECT id FROM loans").fetchone()[0]
-        self.assertEqual(self.status("POST", f"/loans/{loan_id}/return", "viewer@example.com", {"day": "2026-03-02"}), 403)
-        self.assertEqual(self.status("POST", f"/loans/{loan_id}/return", t, {"day": "2026-03-02"}), 303)
-        self.assertEqual(self.status("POST", f"/loans/{loan_id}/delete", "viewer@example.com"), 403)
-        self.assertEqual(self.status("POST", f"/loans/{loan_id}/delete", t), 303)
+            item_id = conn.execute("SELECT id FROM items").fetchone()[0]
+        lend = {"holder": "Dana Test", "qty": "1", "day": "2026-03-01"}
+        self.assertEqual(self.status("POST", f"/inventory/items/{item_id}/lend", "viewer@example.com", lend), 403)
+        self.assertEqual(self.status("POST", f"/inventory/items/{item_id}/lend", t, lend), 303)
+        for who in (t, "viewer@example.com"):
+            status, page = self.call("GET", "/inventory", who, lang="en")
+            self.assertEqual(status, 200)
+            self.assertIn("Dana Test", page)
+        self.assertEqual(self.status("POST", f"/inventory/items/{item_id}", "viewer@example.com", {**item, "qty": "3"}), 403)
+        self.assertEqual(self.status("POST", f"/inventory/items/{item_id}", t, {**item, "qty": "3"}), 303)
+        back = {"day": "2026-03-02"}
+        self.assertEqual(self.status("POST", "/inventory/loans/1/return", "viewer@example.com", back), 403)
+        self.assertEqual(self.status("POST", "/inventory/loans/1/return", t, back), 303)
+        for who in (t, "viewer@example.com"):
+            self.assertEqual(self.status("GET", "/inventory", who, lang="ru"), 200)
         # Another building never sees it.
-        self.assertNotIn("Test keys", self.call("GET", "/loans", "other@example.com")[1])
+        self.assertNotIn("Test key", self.call("GET", "/inventory", "other@example.com")[1])
+        for path in ("/inventory/loans/1/delete", f"/inventory/items/{item_id}/delete"):
+            self.assertEqual(self.status("POST", path, "viewer@example.com"), 403)
+            self.assertEqual(self.status("POST", path, t), 303)
 
     def test_unknown_login_gets_nothing(self):
         for path in ("/grid", "/me", "/expenses", "/admin"):
@@ -229,9 +245,9 @@ class AccessTest(unittest.TestCase):
 
     def test_every_page_renders(self):
         pages = {
-            "treasurer@example.com": ("/grid", "/todo", "/expenses", "/expenses?view=months", "/accounts", "/receipts", "/apartments", "/loans",
+            "treasurer@example.com": ("/grid", "/todo", "/expenses", "/expenses?view=months", "/accounts", "/receipts", "/apartments", "/inventory",
                                       "/more", "/settings", "/users"),
-            "viewer@example.com": ("/grid", "/todo", "/expenses", "/accounts", "/receipts", "/apartments", "/loans", "/more"),
+            "viewer@example.com": ("/grid", "/todo", "/expenses", "/accounts", "/receipts", "/apartments", "/inventory", "/more"),
             "resident@example.com": ("/me", "/expenses", "/expenses?view=months", "/more"),
             ROOT: ("/admin",),
         }

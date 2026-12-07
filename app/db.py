@@ -122,11 +122,20 @@ CREATE TABLE IF NOT EXISTS incomes (
   note        TEXT NOT NULL DEFAULT ''
 );
 
--- Anything handed out to someone and expected back (keys, equipment). returned_on
--- stays empty while it is still out.
+-- What the building owns: how many, and where they are kept when nobody has them out.
+CREATE TABLE IF NOT EXISTS items (
+  id      INTEGER PRIMARY KEY,
+  name    TEXT NOT NULL UNIQUE,
+  qty     INTEGER NOT NULL CHECK (qty > 0),
+  kept_at TEXT NOT NULL DEFAULT '',
+  note    TEXT NOT NULL DEFAULT ''
+);
+
+-- Some of an item handed to someone; returned_on stays empty while they have it.
 CREATE TABLE IF NOT EXISTS loans (
   id          INTEGER PRIMARY KEY,
-  item        TEXT NOT NULL,
+  item_id     INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+  qty         INTEGER NOT NULL CHECK (qty > 0),
   holder      TEXT NOT NULL,
   lent_on     TEXT NOT NULL,
   returned_on TEXT CHECK (returned_on IS NULL OR returned_on >= lent_on),

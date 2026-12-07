@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+{% from "_ui.html" import icon %}
+{% block title %}{{ _("מלאי") }}{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>{{ _("מלאי") }}</h1></div></div>
+
+{% for i in items %}
+{% set free = i.qty - i.out %}
+<section class="card stack" id="item-{{ i.id }}" style="margin-bottom: 16px">
+  <div class="card-head">
+    <div class="list-main"><b>{{ i.name }}</b>
+      <small>{{ _("סה״כ {n}", n=i.qty) }}{% if i.kept_at %} · {{ _("נשמר ב: {place}", place=i.kept_at) }}{% endif %}{% if i.note %} · {{ i.note }}{% endif %}</small></div>
+    {% if i.out == 0 %}<span class="chip paid">{{ icon("check", "i-sm") }}{{ _("הכול במקום") }}</span>
+    {% elif free == 0 %}<span class="chip held">{{ _("הכול בחוץ") }}</span>
+    {% else %}<span class="chip partial">{{ _("{out} מתוך {total} בחוץ", out=i.out, total=i.qty) }}</span>{% endif %}
+  </div>
+
+  {% if out.get(i.id) %}
+  <ul class="list">
+    {% for l in out[i.id] %}
+    <li>
+      <span class="date-badge"><b>{{ l.lent_on[8:10] | int }}</b><small>{{ _(MONTHS_HE[l.lent_on[5:7] | int - 1])[:3] }} {{ l.lent_on[2:4] }}</small></span>
+      <div class="list-main"><b>{{ l.holder }}</b><small>{{ _("נמסר {date}", date=l.lent_on | date_he) }}{% if l.qty > 1 %} · {{ _("{n} יחידות", n=l.qty) }}{% endif %}{% if l.note %} · {{ l.note }}{% endif %}</small></div>
+      {% if editor %}
+      <div class="list-end">
+        <form method="post" action="/inventory/loans/{{ l.id }}/return" class="inline-add">
+          <input type="date" name="day" value="{{ today }}" min="{{ l.lent_on }}" required aria-label="{{ _('תאריך החזרה') }}">
+          <button class="btn small">{{ icon("check", "i-sm") }}{{ _("הוחזר") }}</button>
+        </form>
+        <form method="post" action="/inventory/loans/{{ l.id }}/delete" data-confirm="{{ _('למחוק את הרישום?') }}"><button class="btn small danger" aria-label="{{ _('מחיקה') }}">{{ icon("x", "i-sm") }}</button></form>
+      </div>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+
+  {% if editor %}
+  {% if free > 0 %}
+  <details>
+    <summary><b>{{ _("מסירה") }}</b></summary>
+    <form method="post" action="/inventory/items/{{ i.id }}/lend" class="stack" style="margin-top: 14px">
+      <div class="fields">
+        <label class="field"><span>{{ _("למי") }}</span><input name="holder" list="holders" autocomplete="off" required></label>
+        <label class="field"><span>{{ _("כמות") }}</span><input type="number" name="qty" value="1" min="1" max="{{ free }}" inputmode="numeric" required></label>
+        <label class="field"><span>{{ _("תאריך מסירה") }}</span><input type="date" name="day" value="{{ today }}" required></label>
+        <label class="field"><span>{{ _("הערה") }} <small>{{ _("(לא חובה)") }}</small></span><input name="note"></label>
+      </div>
+      <div class="form-actions"><button class="btn primary small">{{ _("מסירה") }}</button></div>
+    </form>
+  </details>
+  {% endif %}
+  <details>
+    <summary><b>{{ _("עריכה") }}</b></summary>
+    <form method="post" action="/inventory/items/{{ i.id }}" class="stack" style="margin-top: 14px">
+      <div class="fields">
+        <label class="field"><span>{{ _("שם הפריט") }}</span><input name="name" value="{{ i.name }}" required></label>
+        <label class="field"><span>{{ _("כמות") }}</span><input type="number" name="qty" value="{{ i.qty }}" min="{{ [i.out, 1] | max }}" inputmode="numeric" required></label>
+        <label class="field"><span>{{ _("איפה שומרים") }} <small>{{ _("(לא חובה)") }}</small></span><input name="kept_at" value="{{ i.kept_at }}"></label>
+        <label class="field"><span>{{ _("הערה") }} <small>{{ _("(לא חובה)") }}</small></span><input name="note" value="{{ i.note }}"></label>
+      </div>
+      <div class="form-actions"><button class="btn primary small">{{ _("שמירה") }}</button></div>
+    </form>
+    <form method="post" action="/inventory/items/{{ i.id }}/delete" data-confirm="{{ _('למחוק את הפריט ואת כל היסטוריית המסירות שלו?') }}" style="margin-top: 10px">
+      <button class="btn small danger">{{ icon("x", "i-sm") }}{{ _("מחיקת הפריט") }}</button>
+    </form>
+  </details>
+  {% endif %}
+</section>
+{% else %}
+<p class="hint" style="margin-bottom: 16px">{{ _("עוד אין פריטים במלאי.") }}</p>
+{% endfor %}
+<datalist id="holders">{% for h in holders %}<option value="{{ h }}">{% endfor %}</datalist>
+
+{% if editor %}
+<form method="post" action="/inventory/items" class="card stack">
+  <h2>{{ _("פריט חדש") }}</h2>
+  <div class="fields">
+    <label class="field"><span>{{ _("שם הפריט") }}</span><input name="name" autocomplete="off" required></label>
+    <label class="field"><span>{{ _("כמות") }}</span><input type="number" name="qty" value="1" min="1" inputmode="numeric" required></label>
+    <label class="field"><span>{{ _("איפה שומרים") }} <small>{{ _("(לא חובה)") }}</small></span><input name="kept_at"></label>
+    <label class="field"><span>{{ _("הערה") }} <small>{{ _("(לא חובה)") }}</small></span><input name="note"></label>
+  </div>
+  <div class="form-actions"><button class="btn primary small">{{ icon("plus", "i-sm") }}{{ _("הוספה") }}</button></div>
+</form>
+{% endif %}
+
+{% if back %}
+<section class="card flush" style="margin-top: 16px">
+  <div class="card-head"><h2>{{ _("הוחזרו") }}</h2></div>
+  <ul class="list" style="margin-top: 8px">
+    {% for l in back %}
+    <li>
+      <span class="date-badge"><b>{{ l.returned_on[8:10] | int }}</b><small>{{ _(MONTHS_HE[l.returned_on[5:7] | int - 1])[:3] }} {{ l.returned_on[2:4] }}</small></span>
+      <div class="list-main"><b>{{ l.name }}</b>
+        <small>{{ l.holder }}{% if l.qty > 1 %} · {{ _("{n} יחידות", n=l.qty) }}{% endif %} · {{ _("נמסר {date}", date=l.lent_on | date_he) }} · {{ _("הוחזר {date}", date=l.returned_on | date_he) }}{% if l.note %} · {{ l.note }}{% endif %}</small></div>
+      {% if editor %}
+      <div class="list-end">
+        <form method="post" action="/inventory/loans/{{ l.id }}/delete" data-confirm="{{ _('למחוק את הרישום?') }}"><button class="btn small danger" aria-label="{{ _('מחיקה') }}">{{ icon("x", "i-sm") }}</button></form>
+      </div>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% endblock %}

@@ -161,8 +161,9 @@ role, apt_id)`, role `treasurer|viewer|resident`, `apt_id` for residents only):
 - `expenses` (+ `expense_files`), `recurring` (monthly rules; each month's
   expense is created when its day arrives, never ahead), `incomes`,
   `transfers` (bank <-> treasurer), `bank_statements` (typed in from paper),
-  `loans` (anything handed out, free text item + holder, `returned_on` empty while out; `/loans`,
-  viewers read, treasurers change; a new table, so no migration),
+  `items` (the inventory: name, count, where kept) and `loans` (some of an item handed to a free-text
+  holder; `returned_on` empty while out; on hand = qty - open loans; `/inventory`, viewers read,
+  treasurers change; new tables, so no migration),
   `settings` (key/value, defaults in `db.DEFAULT_SETTINGS`).
 - Apartment balance = charges - cleared payments (positive = owes).
 - Account balances count from `accounts_start` with `opening_bank` /

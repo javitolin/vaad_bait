@@ -524,12 +524,53 @@ def add_income(conn: sqlite3.Connection, *, day: date, description: str, amount:
                  (day.isoformat(), description.strip(), amount, account, note.strip()))
 
 
-def add_loan(conn: sqlite3.Connection, *, item: str, holder: str, day: date, note: str = "") -> None:
-    for label, text in ((_("מה נמסר"), item), (_("למי"), holder)):
-        if not text.strip():
-            raise Invalid(_("חסר: {label}", label=label))
-    conn.execute("INSERT INTO loans (item, holder, lent_on, note) VALUES (?, ?, ?, ?)",
-                 (item.strip(), holder.strip(), day.isoformat(), note.strip()))
+def _stock(conn: sqlite3.Connection, item_id: int) -> tuple[int, int]:
+    """How many of an item the building has, and how many of those are out."""
+    row = conn.execute("SELECT qty, COALESCE((SELECT SUM(qty) FROM loans WHERE item_id = items.id "
+                       "AND returned_on IS NULL), 0) FROM items WHERE id = ?", (item_id,)).fetchone()
+    if row is None:
+        raise Invalid(_("אין פריט {id}", id=item_id))
+    return row[0], row[1]
+
+
+def _item_fields(name: str, qty: int) -> None:
+    if not name.strip():
+        raise Invalid(_("חסר: {label}", label=_("שם הפריט")))
+    if qty <= 0:
+        raise Invalid(_("הכמות חייבת להיות גדולה מאפס"))
+
+
+def add_item(conn: sqlite3.Connection, *, name: str, qty: int, kept_at: str = "", note: str = "") -> None:
+    _item_fields(name, qty)
+    try:
+        conn.execute("INSERT INTO items (name, qty, kept_at, note) VALUES (?, ?, ?, ?)",
+                     (name.strip(), qty, kept_at.strip(), note.strip()))
+    except sqlite3.IntegrityError:
+        raise Invalid(_("כבר יש פריט בשם {name}", name=name.strip())) from None
+
+
+def update_item(conn: sqlite3.Connection, item_id: int, *, name: str, qty: int, kept_at: str, note: str) -> None:
+    _item_fields(name, qty)
+    out = _stock(conn, item_id)[1]
+    if qty < out:
+        raise Invalid(_("{n} כבר בחוץ, אי אפשר להקטין את הכמות מתחת לזה", n=out))
+    try:
+        conn.execute("UPDATE items SET name = ?, qty = ?, kept_at = ?, note = ? WHERE id = ?",
+                     (name.strip(), qty, kept_at.strip(), note.strip(), item_id))
+    except sqlite3.IntegrityError:
+        raise Invalid(_("כבר יש פריט בשם {name}", name=name.strip())) from None
+
+
+def lend(conn: sqlite3.Connection, item_id: int, *, holder: str, qty: int, day: date, note: str = "") -> None:
+    have, out = _stock(conn, item_id)
+    if not holder.strip():
+        raise Invalid(_("חסר: {label}", label=_("למי")))
+    if qty <= 0:
+        raise Invalid(_("הכמות חייבת להיות גדולה מאפס"))
+    if qty > have - out:
+        raise Invalid(_("אין מספיק במקום: נשארו {n}", n=have - out))
+    conn.execute("INSERT INTO loans (item_id, qty, holder, lent_on, note) VALUES (?, ?, ?, ?, ?)",
+                 (item_id, qty, holder.strip(), day.isoformat(), note.strip()))
 
 
 def return_loan(conn: sqlite3.Connection, loan_id: int, day: date) -> None:

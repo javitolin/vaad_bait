@@ -89,7 +89,7 @@ MEMBERS = {VIEWER, RESIDENT}
 ACCESS = {
     "more": MEMBERS, "switch_building": MEMBERS, "set_language": MEMBERS,
     "grid": {VIEWER}, "todo": {VIEWER}, "receipts": {VIEWER}, "print_receipts": {VIEWER}, "receipt": {VIEWER},
-    "apartments": {VIEWER}, "accounts": {VIEWER}, "loans": {VIEWER},
+    "apartments": {VIEWER}, "accounts": {VIEWER}, "inventory": {VIEWER},
     "receipt_pdf": MEMBERS, "apartment_statement": MEMBERS,
     "expenses_page": MEMBERS, "expense_file": MEMBERS, "summary_pdf": MEMBERS,
     "my_apartment": {RESIDENT}, "save_my_apartment": {RESIDENT},
@@ -702,43 +702,80 @@ def delete_transfer(transfer_id: int):
     return see("/accounts")
 
 
-# --- things handed out ----------------------------------------------------------
+# --- inventory: what the building owns, where it is, who has it -------------------
 
-@app.get("/loans")
-def loans(request: Request):
+@app.get("/inventory")
+def inventory(request: Request):
     with store.read() as conn:
-        out = conn.execute("SELECT * FROM loans WHERE returned_on IS NULL ORDER BY lent_on, id").fetchall()
-        back = conn.execute("SELECT * FROM loans WHERE returned_on IS NOT NULL "
-                            "ORDER BY returned_on DESC, id DESC LIMIT 50").fetchall()
-        items = [r[0] for r in conn.execute("SELECT DISTINCT item FROM loans ORDER BY item")]
+        items = conn.execute(
+            "SELECT i.*, COALESCE((SELECT SUM(qty) FROM loans WHERE item_id = i.id AND returned_on IS NULL), 0) AS out "
+            "FROM items i ORDER BY i.name").fetchall()
+        out: dict[int, list] = {}
+        for loan in conn.execute("SELECT * FROM loans WHERE returned_on IS NULL ORDER BY lent_on, id"):
+            out.setdefault(loan["item_id"], []).append(loan)
+        back = conn.execute("SELECT loans.*, items.name FROM loans JOIN items ON items.id = item_id "
+                            "WHERE returned_on IS NOT NULL ORDER BY returned_on DESC, loans.id DESC LIMIT 50").fetchall()
         holders = [r[0] for r in conn.execute("SELECT DISTINCT holder FROM loans ORDER BY holder")]
-    return render(request, "loans.html", out=out, back=back, items=items, holders=holders, today=today().isoformat())
+    return render(request, "inventory.html", items=items, out=out, back=back, holders=holders, today=today().isoformat())
 
 
-@app.post("/loans")
-def add_loan(
-    item: Annotated[str, Form()],
+@app.post("/inventory/items")
+def add_item(
+    name: Annotated[str, Form()],
+    qty: Annotated[int, Form()],
+    kept_at: Annotated[str, Form()] = "",
+    note: Annotated[str, Form()] = "",
+):
+    with store.write() as conn:
+        ledger.add_item(conn, name=name, qty=qty, kept_at=kept_at, note=note)
+    return see("/inventory")
+
+
+@app.post("/inventory/items/{item_id}")
+def edit_item(
+    item_id: int,
+    name: Annotated[str, Form()],
+    qty: Annotated[int, Form()],
+    kept_at: Annotated[str, Form()] = "",
+    note: Annotated[str, Form()] = "",
+):
+    with store.write() as conn:
+        ledger.update_item(conn, item_id, name=name, qty=qty, kept_at=kept_at, note=note)
+    return see("/inventory")
+
+
+@app.post("/inventory/items/{item_id}/delete")
+def delete_item(item_id: int):
+    with store.write() as conn:
+        conn.execute("DELETE FROM items WHERE id = ?", (item_id,))
+    return see("/inventory")
+
+
+@app.post("/inventory/items/{item_id}/lend")
+def lend_item(
+    item_id: int,
     holder: Annotated[str, Form()],
+    qty: Annotated[int, Form()],
     day: Annotated[str, Form()],
     note: Annotated[str, Form()] = "",
 ):
     with store.write() as conn:
-        ledger.add_loan(conn, item=item, holder=holder, day=parse_date(day, _("תאריך מסירה")), note=note)
-    return see("/loans")
+        ledger.lend(conn, item_id, holder=holder, qty=qty, day=parse_date(day, _("תאריך מסירה")), note=note)
+    return see("/inventory")
 
 
-@app.post("/loans/{loan_id}/return")
+@app.post("/inventory/loans/{loan_id}/return")
 def return_loan(loan_id: int, day: Annotated[str, Form()]):
     with store.write() as conn:
         ledger.return_loan(conn, loan_id, parse_date(day, _("תאריך החזרה")))
-    return see("/loans")
+    return see("/inventory")
 
 
-@app.post("/loans/{loan_id}/delete")
+@app.post("/inventory/loans/{loan_id}/delete")
 def delete_loan(loan_id: int):
     with store.write() as conn:
         conn.execute("DELETE FROM loans WHERE id = ?", (loan_id,))
-    return see("/loans")
+    return see("/inventory")
 
 
 @app.get("/summary/{year}/pdf")
