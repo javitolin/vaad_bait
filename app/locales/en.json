@@ -16,6 +16,7 @@
  "{n} יחידות": "{n} pcs",
  "{n} כבר בחוץ, אי אפשר להקטין את הכמות מתחת לזה": "{n} are already out, the quantity cannot go below that",
  "{n} משתמשים": "Users: {n}",
+ "{n} מתוך {total} דירות עם מסמך": "{n} of {total} apartments have a document",
  "{n} מתוך {total} כבר עם קבלה": "{n} of {total} already have a receipt",
  "{n} עם שמירה": "With saved data: {n}",
  "{n} פריטים": "Items: {n}",

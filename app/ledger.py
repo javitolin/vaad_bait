@@ -485,6 +485,11 @@ def documents(conn: sqlite3.Connection, category: str = "", apt_id: int | None =
         "ORDER BY category, apt_id IS NULL, apt_id, id", (category, category, apt_id, apt_id)).fetchall()
 
 
+def apartments_with_documents(conn: sqlite3.Connection, category: str) -> set[int]:
+    return {r[0] for r in conn.execute(
+        "SELECT DISTINCT apt_id FROM documents WHERE category = ? AND apt_id IS NOT NULL", (category,))}
+
+
 def document(conn: sqlite3.Connection, document_id: int) -> sqlite3.Row:
     row = conn.execute("SELECT * FROM documents WHERE id = ?", (document_id,)).fetchone()
     if row is None:

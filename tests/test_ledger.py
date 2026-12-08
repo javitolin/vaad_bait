@@ -218,6 +218,10 @@ class AccountsTest(unittest.TestCase):
         self.assertEqual(by("Test forms"), [("Signed", 1), ("scan", 3), ("c", None)])
         self.assertEqual(by("", 3), [("scan", 3)])
         self.assertEqual(by("Other", 3), [])
+        # Apartments with a document in the category; one with no apartment counts for none.
+        self.assertEqual(ledger.apartments_with_documents(self.conn, "Test forms"), {1, 3})
+        self.assertEqual(ledger.apartments_with_documents(self.conn, "Other"), set())
+        self.assertEqual(ledger.apartments_with_documents(self.conn, "Nothing"), set())
         doc_id = ledger.documents(self.conn, "Other")[0]["id"]
         ledger.delete_document(self.conn, doc_id)
         with self.assertRaises(Invalid):

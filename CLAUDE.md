@@ -166,8 +166,9 @@ role, apt_id)`, role `treasurer|viewer|resident`, `apt_id` for residents only):
   holder; `returned_on` empty while out; on hand = qty - open loans; `/inventory`, viewers read,
   treasurers change; new tables, so no migration),
   `documents` (title, free-text category suggested from the existing ones, optional `apt_id`, one photo/PDF
-  each, max 5 MB; `/documents`, treasurer only since it is not in `ACCESS`; deleting drops the row, the file stays
-  in S3 like an expense's; new table, so no migration),
+  each, max 5 MB; `/documents`, treasurer only since it is not in `ACCESS`; with a category chosen, a strip shows
+  which apartments have a document in it; deleting drops the row, the file stays in S3 like an expense's; new
+  table, so no migration),
   `settings` (key/value, defaults in `db.DEFAULT_SETTINGS`).
 - Apartment balance = charges - cleared payments (positive = owes).
 - Account balances count from `accounts_start` with `opening_bank` /

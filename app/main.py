@@ -633,9 +633,11 @@ def documents_page(request: Request, category: str = "", apt: str = ""):
         apartments = conn.execute("SELECT id FROM apartments ORDER BY id").fetchall()
         categories = [r[0] for r in conn.execute("SELECT DISTINCT category FROM documents ORDER BY category")]
         rows = ledger.documents(conn, category, apt_id)
+        # Whatever the apartment filter says, the strip shows every apartment's state in this category.
+        signed = ledger.apartments_with_documents(conn, category) if category else set()
     groups = [(name, list(items)) for name, items in itertools.groupby(rows, key=lambda d: d["category"])]
     return render(request, "documents.html", groups=groups, apartments=apartments, categories=categories,
-                  category=category, apt=apt_id)
+                  category=category, apt=apt_id, signed=signed)
 
 
 @app.post("/documents")

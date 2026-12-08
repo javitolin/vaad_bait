@@ -171,6 +171,10 @@ class AccessTest(unittest.TestCase):
         self.assertEqual(status, 200)
         for text in ("Signed form", "Apt 3 · "):
             self.assertIn(text, page)
+        # The strip counts apartments in the category, whatever apartment is filtered; no category, no strip.
+        for query in ("category=Test+forms", "category=Test+forms&apt=4"):
+            self.assertIn("1 of 12 apartments have a document", self.call("GET", f"/documents?{query}", t, lang="en")[1])
+        self.assertNotIn("apartments have a document", self.call("GET", "/documents", t, lang="en")[1])
         # An empty filter value, as the filter form sends for "all", is no filter.
         self.assertIn("Signed form", self.call("GET", "/documents?category=&apt=", t)[1])
         self.assertNotIn("Signed form", self.call("GET", "/documents?apt=4", t)[1])

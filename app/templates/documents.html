@@ -37,6 +37,18 @@
   </select>
 </form>
 
+{% if category %}
+<section class="card stack">
+  <h2>{{ _("{n} מתוך {total} דירות עם מסמך", n=signed | length, total=apartments | length) }}</h2>
+  <div class="row">
+    {% for a in apartments %}
+    {% if a.id in signed %}<span class="chip paid">{{ icon("check", "i-sm") }}{{ a.id }}</span>
+    {% else %}<span class="chip owed">{{ icon("x", "i-sm") }}{{ a.id }}</span>{% endif %}
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
 {% for name, items in groups %}
 <section class="card flush">
   <div class="card-head"><h2>{{ name }}</h2><span class="muted">{{ items | length }}</span></div>
