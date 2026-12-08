@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% from "_ui.html" import icon %}
+{% block title %}{{ _("מסמכים") }}{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>{{ _("מסמכים") }}</h1></div></div>
+
+{% if editor %}
+<form method="post" action="/documents" enctype="multipart/form-data" class="card stack">
+  <h2>{{ _("מסמך חדש") }}</h2>
+  <div class="fields">
+    <label class="field"><span>{{ _("קובץ") }} <small>{{ _("(צילום או PDF)") }}</small></span>
+      <input type="file" name="files" accept="image/*,application/pdf" required>
+    </label>
+    <label class="field"><span>{{ _("קטגוריה") }}</span><input name="category" list="categories" value="{{ category }}" autocomplete="off" required></label>
+    <label class="field"><span>{{ _("דירה") }} <small>{{ _("(לא חובה)") }}</small></span>
+      <select name="apt_id">
+        <option value="">{{ _("ללא דירה") }}</option>
+        {% for a in apartments %}<option value="{{ a.id }}" {{ "selected" if a.id == apt }}>{{ _("דירה {n}", n=a.id) }}</option>{% endfor %}
+      </select>
+    </label>
+    <label class="field"><span>{{ _("כותרת") }} <small>{{ _("(ריק = שם הקובץ)") }}</small></span><input name="title"></label>
+    <label class="field"><span>{{ _("הערה") }} <small>{{ _("(לא חובה)") }}</small></span><input name="note"></label>
+  </div>
+  <div class="form-actions"><button class="btn primary">{{ icon("plus") }}{{ _("הוספה") }}</button></div>
+</form>
+<datalist id="categories">{% for c in categories %}<option value="{{ c }}">{% endfor %}</datalist>
+{% endif %}
+
+<form method="get" action="/documents" class="row" style="margin-bottom: 16px">
+  <select name="category" data-autosubmit aria-label="{{ _('קטגוריה') }}" style="width: auto">
+    <option value="">{{ _("כל הקטגוריות") }}</option>
+    {% for c in categories %}<option {{ "selected" if c == category }}>{{ c }}</option>{% endfor %}
+  </select>
+  <select name="apt" data-autosubmit aria-label="{{ _('דירה') }}" style="width: auto">
+    <option value="">{{ _("כל הדירות") }}</option>
+    {% for a in apartments %}<option value="{{ a.id }}" {{ "selected" if a.id == apt }}>{{ _("דירה {n}", n=a.id) }}</option>{% endfor %}
+  </select>
+</form>
+
+{% for name, items in groups %}
+<section class="card flush">
+  <div class="card-head"><h2>{{ name }}</h2><span class="muted">{{ items | length }}</span></div>
+  <ul class="list" style="margin-top: 8px">
+    {% for d in items %}
+    <li>
+      <span class="apt-no">{{ d.apt_id or icon("file", "i-sm") }}</span>
+      <div class="list-main">
+        <b>{{ d.title }}</b>
+        <small>{% if d.apt_id %}{{ _("דירה {n}", n=d.apt_id) }} · {% endif %}{{ d.added_on | date_he }}{% if d.note %} · {{ d.note }}{% endif %}</small>
+      </div>
+      <div class="list-end">
+        <a class="btn small" href="/documents/{{ d.id }}/file" target="_blank">{{ icon("file", "i-sm") }}{{ _("פתיחה") }}</a>
+        {% if editor %}
+        <form method="post" action="/documents/{{ d.id }}/delete" data-confirm="{{ _('למחוק את המסמך?') }}">
+          <input type="hidden" name="back" value="{{ request.url.path }}{{ '?' ~ request.url.query if request.url.query }}">
+          <button class="btn small danger" aria-label="{{ _('מחיקה') }}">{{ icon("x", "i-sm") }}</button>
+        </form>
+        {% endif %}
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% else %}
+<section class="card"><div class="empty">{{ icon("file") }}<p>{{ _("אין מסמכים.") }}</p></div></section>
+{% endfor %}
+{% endblock %}

@@ -68,6 +68,7 @@ S3 bucket (private, versioned, SSE-S3, Block Public Access on; name in terraform
   t/<id>/db/vaad.sqlite           a building's database
   t/<id>/receipts/<year>/<no>.pdf rendered on first open or print, then kept; voiding writes <no>-void.pdf
   t/<id>/expenses/<year>/<id>-<n>.<ext>  vendor receipts (photo/PDF)
+  t/<id>/documents/<random>.<ext>        documents (photo/PDF), a random name so a deleted one's key never returns
   t/<id>/summaries/<year>.pdf     yearly summary, overwritten each time (versions keep history)
   db/, receipts/, ...             the single-building layout from before the move, kept as a backup
 ```
@@ -164,6 +165,9 @@ role, apt_id)`, role `treasurer|viewer|resident`, `apt_id` for residents only):
   `items` (the inventory: name, count, where kept) and `loans` (some of an item handed to a free-text
   holder; `returned_on` empty while out; on hand = qty - open loans; `/inventory`, viewers read,
   treasurers change; new tables, so no migration),
+  `documents` (title, free-text category suggested from the existing ones, optional `apt_id`, one photo/PDF
+  each, max 5 MB; `/documents`, treasurer only since it is not in `ACCESS`; deleting drops the row, the file stays
+  in S3 like an expense's; new table, so no migration),
   `settings` (key/value, defaults in `db.DEFAULT_SETTINGS`).
 - Apartment balance = charges - cleared payments (positive = owes).
 - Account balances count from `accounts_start` with `opening_bank` /

@@ -142,6 +142,20 @@ CREATE TABLE IF NOT EXISTS loans (
   note        TEXT NOT NULL DEFAULT ''
 );
 
+-- Scanned or photographed papers kept for the building, grouped by a free-text
+-- category and optionally tied to one apartment.
+CREATE TABLE IF NOT EXISTS documents (
+  id           INTEGER PRIMARY KEY,
+  title        TEXT NOT NULL,
+  category     TEXT NOT NULL,
+  apt_id       INTEGER REFERENCES apartments(id),
+  s3_key       TEXT NOT NULL UNIQUE,
+  content_type TEXT NOT NULL,
+  name         TEXT NOT NULL DEFAULT '',
+  added_on     TEXT NOT NULL,
+  note         TEXT NOT NULL DEFAULT ''
+);
+
 -- Typed in from the paper statement, to compare against what the books say.
 CREATE TABLE IF NOT EXISTS bank_statements (
   date    TEXT PRIMARY KEY,

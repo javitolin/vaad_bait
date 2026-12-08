@@ -195,6 +195,36 @@ class AccountsTest(unittest.TestCase):
         self.conn.execute("DELETE FROM items WHERE id = 1")
         self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM loans").fetchone()[0], 0)
 
+    def test_documents_are_filed_by_category_and_apartment_and_validated(self):
+        day = date(2026, 11, 5)
+        add = lambda **kw: ledger.add_document(  # noqa: E731
+            self.conn, **{"title": "", "category": "Test forms", "apt_id": 3, "name": "scan.pdf",
+                          "content_type": "application/pdf", "day": day, **kw})
+        key = add()
+        self.assertRegex(key, r"^documents/[0-9a-f]{24}\.pdf$")
+        # Without a title the file name stands in, minus its extension.
+        self.assertEqual(self.conn.execute("SELECT title, category, apt_id FROM documents").fetchone()[:],
+                         ("scan", "Test forms", 3))
+        add(title=" Signed ", category=" Test forms ", apt_id=1, name="b.png", content_type="image/png")
+        add(category="Other", apt_id=None)
+        for kw in ({"content_type": "text/html"}, {"category": "  "}, {"apt_id": 999}, {"title": " ", "name": ".pdf"}):
+            with self.subTest(kw), self.assertRaises(Invalid):
+                add(**kw)
+        by = lambda *a: [(d["title"], d["apt_id"]) for d in ledger.documents(self.conn, *a)]  # noqa: E731
+        # Grouped by category, apartments in order.
+        self.assertEqual(by(), [("scan", None), ("Signed", 1), ("scan", 3)])
+        add(apt_id=None, name="c.pdf")
+        self.assertEqual(by("Test forms")[-1], ("c", None), "a document with no apartment comes last in its category")
+        self.assertEqual(by("Test forms"), [("Signed", 1), ("scan", 3), ("c", None)])
+        self.assertEqual(by("", 3), [("scan", 3)])
+        self.assertEqual(by("Other", 3), [])
+        doc_id = ledger.documents(self.conn, "Other")[0]["id"]
+        ledger.delete_document(self.conn, doc_id)
+        with self.assertRaises(Invalid):
+            ledger.document(self.conn, doc_id)
+        # A key is never handed out twice, even after the last row is gone.
+        self.assertNotEqual(add(), key)
+
     def test_income_kept_by_the_treasurer_shrinks_the_debt(self):
         ledger.add_income(self.conn, day=date(2026, 11, 10), description="קיזוז", amount=53600,
                           account="treasurer")

@@ -109,10 +109,10 @@ small, .muted { color: var(--muted); }
 
 main { max-width: 1120px; margin: 0 auto; padding: 24px 16px 48px; }
 .narrow-only { display: none !important; }
-/* English and Russian labels are longer: below this width the rarer pages move under "More". */
+/* Below this width the rarer pages move under "More": the full nav no longer fits, least of all in English and Russian. */
 @media (max-width: 1200px) {
-  [dir="ltr"] .nav .wide-only { display: none !important; }
-  [dir="ltr"] .nav .narrow-only { display: flex !important; }
+  .nav .wide-only { display: none !important; }
+  .nav .narrow-only { display: flex !important; }
 }
 
 @media (max-width: 760px) {

@@ -59,7 +59,7 @@ class AccessTest(unittest.TestCase):
         cls.data.cleanup()
 
     def call(self, method: str, path: str, who: str, form: dict | None = None, building: str = "",
-             lang: str = "") -> tuple[int, str]:
+             lang: str = "", upload: tuple[str, str, bytes] | None = None) -> tuple[int, str]:
         kind = auth.SUPERADMIN if who == ROOT else auth.MEMBER
         cookie = f"{auth.SESSION_COOKIE}={auth.sign_session(who, kind, int(time.time()) + 60, KEY)}"
         if building:
@@ -67,12 +67,20 @@ class AccessTest(unittest.TestCase):
         if lang:
             cookie += f"; {i18n.COOKIE}={lang}"
         path, _, query = path.partition("?")
-        body = urlencode(form or {}).encode()
+        body, content_type = urlencode(form or {}).encode(), b"application/x-www-form-urlencoded"
+        if upload:
+            # A multipart body with the form's fields and one file in `files`, as the page's JS sends it.
+            name, file_type, data = upload
+            body = b"".join(
+                [f'--b\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode() for k, v in (form or {}).items()]
+                + [f'--b\r\nContent-Disposition: form-data; name="files"; filename="{name}"\r\nContent-Type: {file_type}\r\n\r\n'.encode(),
+                   data, b"\r\n--b--\r\n"])
+            content_type = b"multipart/form-data; boundary=b"
         scope = {
             "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "scheme": "https",
             "method": method, "path": path, "raw_path": path.encode(), "query_string": query.encode(), "root_path": "",
             "headers": [(b"host", b"test"), (b"cookie", cookie.encode()),
-                        (b"content-type", b"application/x-www-form-urlencoded")],
+                        (b"content-type", content_type)],
             "client": ("127.0.0.1", 1), "server": ("test", 443),
         }
         sent = []
@@ -88,8 +96,8 @@ class AccessTest(unittest.TestCase):
         return sent[0]["status"], b"".join(m.get("body", b"") for m in sent[1:]).decode(errors="replace")
 
     def status(self, method: str, path: str, who: str, form: dict | None = None, building: str = "",
-               lang: str = "") -> int:
-        return self.call(method, path, who, form, building, lang)[0]
+               lang: str = "", upload: tuple[str, str, bytes] | None = None) -> int:
+        return self.call(method, path, who, form, building, lang, upload)[0]
 
     def test_policy(self):
         names = [r.name for r in self.main.app.routes if hasattr(r, "methods")]
@@ -142,6 +150,41 @@ class AccessTest(unittest.TestCase):
         for path in ("/inventory/loans/1/delete", f"/inventory/items/{item_id}/delete"):
             self.assertEqual(self.status("POST", path, "viewer@example.com"), 403)
             self.assertEqual(self.status("POST", path, t), 303)
+
+    def test_documents_are_the_treasurers_and_stay_in_their_building(self):
+        t = "treasurer@example.com"
+        for who in ("viewer@example.com", "resident@example.com"):
+            self.assertEqual(self.status("GET", "/documents", who), 403)
+            self.assertEqual(self.status("GET", "/documents/1/file", who), 403)
+            self.assertEqual(self.status("POST", "/documents", who), 403)
+            self.assertEqual(self.status("POST", "/documents/1/delete", who), 403)
+        self.assertEqual(self.status("GET", "/documents", t), 200)
+        pdf = b"%PDF-1.4 test document"
+        form = {"category": "Test forms", "apt_id": "3", "title": "Signed form"}
+        for upload, wanted in ((None, 400), (("a.html", "text/html", b"<b>x</b>"), 400),
+                               (("a.pdf", "application/pdf", b"x" * (self.main.MAX_UPLOAD + 1)), 400),
+                               (("a.pdf", "application/pdf", pdf), 303)):
+            with self.subTest(upload and upload[0]):
+                self.assertEqual(self.status("POST", "/documents", t, form, upload=upload), wanted)
+        self.assertEqual(self.headers[b"location"], b"/documents?category=Test+forms")
+        status, page = self.call("GET", "/documents?category=Test+forms&apt=3", t, lang="en")
+        self.assertEqual(status, 200)
+        for text in ("Signed form", "Apt 3 · "):
+            self.assertIn(text, page)
+        # An empty filter value, as the filter form sends for "all", is no filter.
+        self.assertIn("Signed form", self.call("GET", "/documents?category=&apt=", t)[1])
+        self.assertNotIn("Signed form", self.call("GET", "/documents?apt=4", t)[1])
+        with self.main._buildings[self.a].read() as conn:
+            doc_id = conn.execute("SELECT id FROM documents").fetchone()[0]
+        status, body = self.call("GET", f"/documents/{doc_id}/file", t)
+        self.assertEqual((status, body, self.headers[b"content-type"]), (200, pdf.decode(), b"application/pdf"))
+        # Another building's treasurer neither sees the document nor opens it by id.
+        other = "other@example.com"
+        self.assertNotIn("Signed form", self.call("GET", "/documents", other)[1])
+        self.assertEqual(self.status("GET", f"/documents/{doc_id}/file", other), 400)
+        self.assertEqual(self.status("POST", f"/documents/{doc_id}/delete", t, {"back": "/documents?apt=3"}), 303)
+        self.assertEqual(self.headers[b"location"], b"/documents?apt=3")
+        self.assertEqual(self.status("GET", f"/documents/{doc_id}/file", t), 400)
 
     def test_unknown_login_gets_nothing(self):
         for path in ("/grid", "/me", "/expenses", "/admin"):
@@ -246,7 +289,7 @@ class AccessTest(unittest.TestCase):
     def test_every_page_renders(self):
         pages = {
             "treasurer@example.com": ("/grid", "/todo", "/expenses", "/expenses?view=months", "/accounts", "/receipts", "/apartments", "/inventory",
-                                      "/more", "/settings", "/users"),
+                                      "/documents", "/more", "/settings", "/users"),
             "viewer@example.com": ("/grid", "/todo", "/expenses", "/accounts", "/receipts", "/apartments", "/inventory", "/more"),
             "resident@example.com": ("/me", "/expenses", "/expenses?view=months", "/more"),
             ROOT: ("/admin",),

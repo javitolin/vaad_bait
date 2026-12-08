@@ -63,8 +63,9 @@
     <a href="/receipts" class="wide-only" {{ 'aria-current=page' if path.startswith('/receipts') }}>{{ icon("receipt") }}{{ _("קבלות") }}</a>
     <a href="/apartments" class="wide-only" {{ 'aria-current=page' if path.startswith('/apartments') }}>{{ icon("building") }}{{ _("דירות") }}</a>
     <a href="/inventory" class="wide-only" {{ 'aria-current=page' if path.startswith('/inventory') }}>{{ icon("box") }}{{ _("מלאי") }}</a>
+    {% if editor %}<a href="/documents" class="wide-only" {{ 'aria-current=page' if path.startswith('/documents') }}>{{ icon("file") }}{{ _("מסמכים") }}</a>{% endif %}
     {% if editor %}<a href="/settings" class="wide-only" {{ 'aria-current=page' if path.startswith('/settings') }}>{{ icon("settings") }}{{ _("הגדרות") }}</a>{% endif %}
-    <a href="/more" class="narrow-only" {{ 'aria-current=page' if path.startswith(('/more', '/receipts', '/apartments', '/inventory', '/settings', '/users')) }}>{{ icon("settings") }}{{ _("עוד") }}</a>
+    <a href="/more" class="narrow-only" {{ 'aria-current=page' if path.startswith(('/more', '/receipts', '/apartments', '/inventory', '/documents', '/settings', '/users')) }}>{{ icon("settings") }}{{ _("עוד") }}</a>
     {% endif %}
     {% if superadmin %}<a href="/admin" class="{{ 'wide-only' if role }}" {{ 'aria-current=page' if path.startswith('/admin') }}>{{ icon("settings") }}{{ _("ניהול") }}</a>{% endif %}
   </nav>

@@ -1,5 +1,6 @@
 import calendar
 import re
+import secrets
 import sqlite3
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
@@ -15,6 +16,9 @@ METHOD_SHORT = {**METHOD_HE, "transfer": "העברה"}
 MONTHS_HE = ("ינואר", "פברואר", "מרץ", "אפריל", "מאי", "יוני",
              "יולי", "אוגוסט", "ספטמבר", "אוקטובר", "נובמבר", "דצמבר")
 PERIOD = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
+# The only kinds of file the app stores for a user: a photo or scan, or a PDF.
+FILE_EXTENSIONS = {"application/pdf": "pdf", "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp",
+                   "image/heic": "heic"}
 
 
 class Invalid(ValueError):
@@ -423,8 +427,7 @@ def attach_file(conn: sqlite3.Connection, expense_id: int, name: str, content_ty
     if row is None:
         raise Invalid(_("אין הוצאה {no}", no=expense_id))
     n = conn.execute("SELECT COUNT(*) FROM expense_files WHERE expense_id = ?", (expense_id,)).fetchone()[0] + 1
-    extension = {"application/pdf": "pdf", "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp",
-                 "image/heic": "heic"}.get(content_type)
+    extension = FILE_EXTENSIONS.get(content_type)
     if extension is None:
         raise Invalid(_("אפשר לצרף תמונה או PDF בלבד"))
     key = f"expenses/{row['date'][:4]}/{expense_id}-{n}.{extension}"
@@ -452,6 +455,46 @@ def delete_expense(conn: sqlite3.Connection, expense_id: int) -> None:
     # The attached files stay in S3: nothing in the app deletes stored documents.
     conn.execute("DELETE FROM expense_files WHERE expense_id = ?", (expense_id,))
     conn.execute("DELETE FROM expenses WHERE id = ?", (expense_id,))
+
+
+def add_document(conn: sqlite3.Connection, *, title: str, category: str, apt_id: int | None, name: str,
+                 content_type: str, day: date, note: str = "") -> str:
+    """Records a document and returns the key to store its bytes under; the caller stores them."""
+    extension = FILE_EXTENSIONS.get(content_type)
+    if extension is None:
+        raise Invalid(_("אפשר לצרף תמונה או PDF בלבד"))
+    title, category = title.strip() or name.rsplit(".", 1)[0].strip(), category.strip()
+    if not title:
+        raise Invalid(_("חסרה כותרת"))
+    if not category:
+        raise Invalid(_("חסרה קטגוריה"))
+    if apt_id is not None and conn.execute("SELECT 1 FROM apartments WHERE id = ?", (apt_id,)).fetchone() is None:
+        raise Invalid(_("אין דירה {apt}", apt=apt_id))
+    # Random, not numbered: a deleted document's file stays in storage and its id can come round again.
+    key = f"documents/{secrets.token_hex(12)}.{extension}"
+    conn.execute(
+        "INSERT INTO documents (title, category, apt_id, s3_key, content_type, name, added_on, note) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        (title, category, apt_id, key, content_type, name, day.isoformat(), note.strip()))
+    return key
+
+
+def documents(conn: sqlite3.Connection, category: str = "", apt_id: int | None = None) -> list[sqlite3.Row]:
+    return conn.execute(
+        "SELECT * FROM documents WHERE (? = '' OR category = ?) AND (? IS NULL OR apt_id = ?) "
+        "ORDER BY category, apt_id IS NULL, apt_id, id", (category, category, apt_id, apt_id)).fetchall()
+
+
+def document(conn: sqlite3.Connection, document_id: int) -> sqlite3.Row:
+    row = conn.execute("SELECT * FROM documents WHERE id = ?", (document_id,)).fetchone()
+    if row is None:
+        raise Invalid(_("הקובץ לא נמצא"))
+    return row
+
+
+def delete_document(conn: sqlite3.Connection, document_id: int) -> None:
+    # The file stays in S3, as with an expense's: nothing in the app deletes stored documents.
+    conn.execute("DELETE FROM documents WHERE id = ?", (document_id,))
 
 
 def add_recurring(conn: sqlite3.Connection, *, category: str, vendor: str, amount: int, account: str,

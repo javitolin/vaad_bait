@@ -577,16 +577,23 @@ def stop_recurring(rule_id: int):
     return see("/expenses#recurring")
 
 
-@app.post("/expenses")
-async def add_expense(request: Request):
-    form = await request.form()
-    uploads = [f for f in form.getlist("files") if getattr(f, "filename", "")]
+async def read_uploads(form) -> list[tuple[str, str, bytes]]:
+    """The files chosen in a form's `files` field, as (name, content type, bytes)."""
     files = []
-    for upload in uploads:
+    for upload in form.getlist("files"):
+        if not getattr(upload, "filename", ""):
+            continue
         data = await upload.read()
         if len(data) > MAX_UPLOAD:
             raise Invalid(_("הקובץ {name} גדול מ-5MB", name=upload.filename))
         files.append((upload.filename, upload.content_type or "", data))
+    return files
+
+
+@app.post("/expenses")
+async def add_expense(request: Request):
+    form = await request.form()
+    files = await read_uploads(form)
     with store.write() as conn:
         expense_id = ledger.add_expense(
             conn, day=parse_date(str(form.get("date", "")), _("תאריך")), vendor=str(form.get("vendor", "")),
@@ -614,6 +621,57 @@ def delete_expense(expense_id: int, back: Annotated[str, Form()] = "/expenses"):
     with store.write() as conn:
         ledger.delete_expense(conn, expense_id)
     return see(local(back, "/expenses"))
+
+
+# --- documents: papers kept for the building, by category and apartment ----------
+
+@app.get("/documents")
+def documents_page(request: Request, category: str = "", apt: str = ""):
+    # A string: the filter form sends an empty value for "all apartments".
+    apt_id = int(apt) if apt.isdecimal() else None
+    with store.read() as conn:
+        apartments = conn.execute("SELECT id FROM apartments ORDER BY id").fetchall()
+        categories = [r[0] for r in conn.execute("SELECT DISTINCT category FROM documents ORDER BY category")]
+        rows = ledger.documents(conn, category, apt_id)
+    groups = [(name, list(items)) for name, items in itertools.groupby(rows, key=lambda d: d["category"])]
+    return render(request, "documents.html", groups=groups, apartments=apartments, categories=categories,
+                  category=category, apt=apt_id)
+
+
+@app.post("/documents")
+async def add_document(request: Request):
+    form = await request.form()
+    files = await read_uploads(form)
+    if len(files) != 1:
+        raise Invalid(_("צריך לבחור קובץ אחד"))
+    (name, content_type, data), = files
+    apt = str(form.get("apt_id", ""))
+    category = str(form.get("category", ""))
+    with store.write() as conn:
+        key = ledger.add_document(
+            conn, title=str(form.get("title", "")), category=category, apt_id=int(apt) if apt.isdecimal() else None,
+            name=name, content_type=content_type, day=today(), note=str(form.get("note", "")))
+        # Stored before the row commits, as with an expense's files.
+        store.put_file(key, data, content_type)
+    return see("/documents?" + urlencode({"category": category.strip()}))
+
+
+@app.get("/documents/{document_id}/file")
+def document_file(document_id: int):
+    with store.read() as conn:
+        d = ledger.document(conn, document_id)
+    body = store.get_file(d["s3_key"])
+    if body is None:
+        raise Invalid(_("הקובץ לא נמצא באחסון"))
+    return Response(body, media_type=d["content_type"], headers={
+        "content-disposition": f"inline; filename*=UTF-8''{quote(d['name'] or d['title'])}"})
+
+
+@app.post("/documents/{document_id}/delete")
+def delete_document(document_id: int, back: Annotated[str, Form()] = "/documents"):
+    with store.write() as conn:
+        ledger.delete_document(conn, document_id)
+    return see(local(back, "/documents"))
 
 
 # --- the two accounts and the yearly summary ----------------------------------
